@@ -45,6 +45,7 @@ local DEFAULTS = {
 	teamCheck = true,
 	wallCheck = false,
 	showCircle = true,
+	playerXRay = false,
 }
 
 local FEATURES = {
@@ -65,6 +66,8 @@ local FEATURES = {
 	{ key = "wallCheck", label = "Wall Check", kind = "toggle",
 		format = function(v) return v and "ON" or "OFF" end },
 	{ key = "showCircle", label = "FOV Circle", kind = "toggle",
+		format = function(v) return v and "ON" or "OFF" end },
+	{ key = "playerXRay", label = "Player X-Ray", kind = "toggle",
 		format = function(v) return v and "ON" or "OFF" end },
 }
 
@@ -691,10 +694,12 @@ do
 	r1.LayoutOrder = 1
 	local r2 = makeSwitchRow(page, "showCircle", "Draw radius on screen", 44)
 	r2.LayoutOrder = 2
+	local r3 = makeSwitchRow(page, "playerXRay", "Highlight players through walls", 44)
+	r3.LayoutOrder = 3
 
 	local legend = makeCard(page, 34)
 	legend.Name = "Legend"
-	legend.LayoutOrder = 3
+	legend.LayoutOrder = 4
 	local legendLayout = Instance.new("UIListLayout")
 	legendLayout.FillDirection = Enum.FillDirection.Horizontal
 	legendLayout.VerticalAlignment = Enum.VerticalAlignment.Center
@@ -1019,6 +1024,65 @@ local function applyAim(cam, targetPos, dt)
 	end
 end
 
+-- ---------- player-only X-Ray (Highlight chams) ----------
+local xrayHighlights = {}
+local lastXRaySync = 0
+
+local function clearPlayerXRay()
+	for pl, hl in pairs(xrayHighlights) do
+		if hl and hl.Parent then
+			pcall(function() hl:Destroy() end)
+		end
+		xrayHighlights[pl] = nil
+	end
+end
+
+local function syncPlayerXRay(lockedPlayer)
+	if not config.playerXRay then
+		if next(xrayHighlights) ~= nil then
+			clearPlayerXRay()
+		end
+		return
+	end
+
+	local seen = {}
+	for _, pl in ipairs(Players:GetPlayers()) do
+		if pl ~= player and pl.Parent then
+			local char = getCharacter(pl)
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local skipTeam = config.teamCheck and isSameTeam(player, pl)
+			if char and hum and hum.Health > 0 and not skipTeam then
+				seen[pl] = true
+				local hl = xrayHighlights[pl]
+				if not hl or not hl.Parent then
+					hl = Instance.new("Highlight")
+					hl.Name = "InfiniteyPlayerXRay"
+					hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+					hl.FillTransparency = 0.55
+					hl.OutlineTransparency = 0.05
+					hl.Parent = gui
+					xrayHighlights[pl] = hl
+				end
+				if hl.Adornee ~= char then
+					hl.Adornee = char
+				end
+				local col = (pl == lockedPlayer) and COLORS.red or COLORS.accent
+				hl.FillColor = col
+				hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+			end
+		end
+	end
+
+	for pl, hl in pairs(xrayHighlights) do
+		if not seen[pl] then
+			if hl and hl.Parent then
+				pcall(function() hl:Destroy() end)
+			end
+			xrayHighlights[pl] = nil
+		end
+	end
+end
+
 local lastFrame = os.clock()
 
 local function onRender()
@@ -1042,6 +1106,11 @@ local function onRender()
 	state.target = targetChar
 	state.targetPlayer = targetPlayer
 	state.targetDist = targetDist
+
+	if now - lastXRaySync >= 0.15 then
+		lastXRaySync = now
+		syncPlayerXRay(targetPlayer)
+	end
 
 	local mode
 	if not config.enabled then
@@ -1112,6 +1181,7 @@ function state.destroy()
 	pcall(function()
 		RunService:UnbindFromRenderStep("__InfiniteyAimCircle")
 	end)
+	clearPlayerXRay()
 	for _, c in ipairs(state.conns) do
 		pcall(function() c:Disconnect() end)
 	end
