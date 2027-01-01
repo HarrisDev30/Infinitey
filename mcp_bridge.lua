@@ -297,6 +297,163 @@ local function handleCommand(cmd)
 			remoteSpyEnabled = enabled
 			return { remoteSpyEnabled = remoteSpyEnabled }
 
+		elseif action == "search_instances" then
+			local query = string.lower(tostring(params.query or ""))
+			local classFilter = params.className and tostring(params.className) or nil
+			local limit = math.clamp(tonumber(params.limit) or 50, 1, 200)
+			local rootPath = params.rootPath or "game"
+			local roots = {}
+			if rootPath == "game" or rootPath == "" then
+				for _, svcName in ipairs({ "ReplicatedStorage", "Workspace", "Players", "StarterGui", "StarterPack", "StarterPlayer", "ReplicatedFirst" }) do
+					local sOk, svc = pcall(function() return game:GetService(svcName) end)
+					if sOk and svc then table.insert(roots, svc) end
+				end
+			else
+				local inst, err = resolvePath(rootPath)
+				if not inst then error(err) end
+				table.insert(roots, inst)
+			end
+
+			local results = {}
+			for _, root in ipairs(roots) do
+				for _, desc in ipairs(root:GetDescendants()) do
+					local nameMatch = (query == "") or (string.find(string.lower(desc.Name), query, 1, true) ~= nil)
+					local classMatch = (not classFilter) or desc:IsA(classFilter)
+					if nameMatch and classMatch then
+						table.insert(results, {
+							name = desc.Name,
+							className = desc.ClassName,
+							path = "game." .. desc:GetFullName(),
+						})
+						if #results >= limit then
+							return { results = results, truncated = true }
+						end
+					end
+				end
+			end
+			return { results = results, truncated = false }
+
+		elseif action == "get_remotes" then
+			local rootPath = params.rootPath or "game"
+			local limit = math.clamp(tonumber(params.limit) or 100, 1, 300)
+			local roots = {}
+			if rootPath == "game" or rootPath == "" then
+				for _, svcName in ipairs({ "ReplicatedStorage", "Workspace", "Players", "StarterGui" }) do
+					local sOk, svc = pcall(function() return game:GetService(svcName) end)
+					if sOk and svc then table.insert(roots, svc) end
+				end
+			else
+				local inst, err = resolvePath(rootPath)
+				if not inst then error(err) end
+				table.insert(roots, inst)
+			end
+
+			local remotes = {}
+			for _, root in ipairs(roots) do
+				for _, desc in ipairs(root:GetDescendants()) do
+					if desc:IsA("RemoteEvent") or desc:IsA("RemoteFunction") or desc:IsA("UnreliableRemoteEvent") or desc:IsA("BindableEvent") or desc:IsA("BindableFunction") then
+						table.insert(remotes, {
+							name = desc.Name,
+							className = desc.ClassName,
+							path = "game." .. desc:GetFullName(),
+						})
+						if #remotes >= limit then
+							return { remotes = remotes, truncated = true }
+						end
+					end
+				end
+			end
+			return { remotes = remotes, truncated = false }
+
+		elseif action == "search_scripts" then
+			if type(decompile) ~= "function" then
+				error("decompile() is not available in this executor")
+			end
+			local query = string.lower(tostring(params.query or ""))
+			if query == "" then error("query is required") end
+			local maxScripts = math.clamp(tonumber(params.maxScripts) or 40, 1, 150)
+			local maxMatches = math.clamp(tonumber(params.maxMatches) or 20, 1, 50)
+			local rootPath = params.rootPath or "game"
+
+			local roots = {}
+			if rootPath == "game" or rootPath == "" then
+				for _, svcName in ipairs({ "ReplicatedStorage", "Players", "StarterGui", "StarterPlayer", "ReplicatedFirst", "Workspace" }) do
+					local sOk, svc = pcall(function() return game:GetService(svcName) end)
+					if sOk and svc then table.insert(roots, svc) end
+				end
+			else
+				local inst, err = resolvePath(rootPath)
+				if not inst then error(err) end
+				table.insert(roots, inst)
+			end
+
+			local scanned = 0
+			local matches = {}
+			for _, root in ipairs(roots) do
+				for _, desc in ipairs(root:GetDescendants()) do
+					if desc:IsA("LocalScript") or desc:IsA("ModuleScript") then
+						scanned += 1
+						local dOk, src = pcall(decompile, desc)
+						if dOk and type(src) == "string" then
+							local lines = string.split(src, "\n")
+							local hits = {}
+							for lineNum, lineText in ipairs(lines) do
+								if string.find(string.lower(lineText), query, 1, true) then
+									table.insert(hits, { line = lineNum, text = string.sub(lineText, 1, 180) })
+									if #hits >= 5 then break end
+								end
+							end
+							if #hits > 0 then
+								table.insert(matches, {
+									path = "game." .. desc:GetFullName(),
+									className = desc.ClassName,
+									hits = hits,
+								})
+								if #matches >= maxMatches then
+									return { scanned = scanned, matches = matches, truncated = true }
+								end
+							end
+						end
+						if scanned >= maxScripts then
+							return { scanned = scanned, matches = matches, truncated = true }
+						end
+					end
+				end
+			end
+			return { scanned = scanned, matches = matches, truncated = false }
+
+		elseif action == "inspect_module" then
+			local inst, err = resolvePath(params.path)
+			if not inst then error(err) end
+			if not inst:IsA("ModuleScript") then
+				error("Target instance is not a ModuleScript (" .. inst.ClassName .. ")")
+			end
+			local reqOk, mod = pcall(require, inst)
+			if not reqOk then
+				error("require() failed: " .. tostring(mod))
+			end
+			return {
+				path = "game." .. inst:GetFullName(),
+				valueType = typeof(mod),
+				value = serializeValue(mod, 0),
+			}
+
+		elseif action == "save_custom_script" then
+			if type(writefile) ~= "function" then
+				error("writefile() is not available in this executor")
+			end
+			local rawName = tostring(params.filename or "custom_script.lua")
+			local safeName = string.gsub(rawName, "[^%w_%-%.]", "_")
+			if not string.match(safeName, "%.luau?$") then
+				safeName = safeName .. ".lua"
+			end
+			if type(makefolder) == "function" then
+				pcall(makefolder, "infinitey_scripts")
+			end
+			local targetPath = "infinitey_scripts/" .. safeName
+			writefile(targetPath, tostring(params.code or ""))
+			return { savedPath = targetPath }
+
 		else
 			error("Unknown action: " .. tostring(action))
 		end

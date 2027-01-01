@@ -211,6 +211,168 @@ server.registerTool(
 );
 
 server.registerTool(
+  "search_instances",
+  {
+    description:
+      "Search the Roblox DataModel by instance name and/or ClassName (e.g. find RemoteEvents, ModuleScripts, leaderstats, or objects matching 'Coin' or 'Shop').",
+    inputSchema: {
+      query: z
+        .string()
+        .default("")
+        .describe("Case-insensitive substring to match against instance names (empty matches all)."),
+      className: z
+        .string()
+        .optional()
+        .describe("Optional Roblox ClassName filter via IsA() (e.g. 'RemoteEvent', 'ModuleScript', 'NumberValue')."),
+      rootPath: z
+        .string()
+        .default("game")
+        .describe("Root path to search under (default: 'game' scans main game services)."),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(200)
+        .default(50)
+        .describe("Maximum results to return (default: 50)."),
+    },
+  },
+  async ({ query, className, rootPath, limit }) => {
+    try {
+      const result = await bridge.sendCommand("search_instances", {
+        query,
+        className,
+        rootPath,
+        limit,
+      });
+      return formatResult(result);
+    } catch (err) {
+      return formatError(err);
+    }
+  }
+);
+
+server.registerTool(
+  "get_remotes",
+  {
+    description:
+      "List RemoteEvent, RemoteFunction, UnreliableRemoteEvent, and BindableEvent/Function instances in the game.",
+    inputSchema: {
+      rootPath: z
+        .string()
+        .default("game")
+        .describe("Root path to scan (default: 'game')."),
+      limit: z
+        .number()
+        .int()
+        .min(1)
+        .max(300)
+        .default(100)
+        .describe("Maximum remotes to return (default: 100)."),
+    },
+  },
+  async ({ rootPath, limit }) => {
+    try {
+      const result = await bridge.sendCommand("get_remotes", { rootPath, limit });
+      return formatResult(result);
+    } catch (err) {
+      return formatError(err);
+    }
+  }
+);
+
+server.registerTool(
+  "search_scripts",
+  {
+    description:
+      "Decompile and search LocalScript/ModuleScript sources for a keyword (function name, variable, or string) and return matching paths and line snippets.",
+    inputSchema: {
+      query: z
+        .string()
+        .min(1)
+        .describe("Case-insensitive text to search for inside decompiled scripts."),
+      rootPath: z
+        .string()
+        .default("game")
+        .describe("Root path to scan (default: 'game')."),
+      maxScripts: z
+        .number()
+        .int()
+        .min(1)
+        .max(150)
+        .default(40)
+        .describe("Maximum scripts to decompile during this search (default: 40)."),
+      maxMatches: z
+        .number()
+        .int()
+        .min(1)
+        .max(50)
+        .default(20)
+        .describe("Maximum matching scripts to return (default: 20)."),
+    },
+  },
+  async ({ query, rootPath, maxScripts, maxMatches }) => {
+    try {
+      const result = await bridge.sendCommand(
+        "search_scripts",
+        { query, rootPath, maxScripts, maxMatches },
+        45000
+      );
+      return formatResult(result);
+    } catch (err) {
+      return formatError(err);
+    }
+  }
+);
+
+server.registerTool(
+  "inspect_module",
+  {
+    description:
+      "Safely require() a ModuleScript in the connected Roblox client and inspect its exported table keys and values.",
+    inputSchema: {
+      path: z
+        .string()
+        .describe("Dot-separated path to the target ModuleScript."),
+    },
+  },
+  async ({ path }) => {
+    try {
+      const result = await bridge.sendCommand("inspect_module", { path });
+      return formatResult(result);
+    } catch (err) {
+      return formatError(err);
+    }
+  }
+);
+
+server.registerTool(
+  "save_custom_script",
+  {
+    description:
+      "Save a generated Luau script to the executor's workspace folder (infinitey_scripts/<filename>.lua) for reuse.",
+    inputSchema: {
+      filename: z
+        .string()
+        .min(1)
+        .describe("Filename for the script (e.g. 'auto_farm.lua')."),
+      code: z.string().describe("Luau source code to save."),
+    },
+  },
+  async ({ filename, code }) => {
+    try {
+      const result = await bridge.sendCommand("save_custom_script", {
+        filename,
+        code,
+      });
+      return formatResult(result);
+    } catch (err) {
+      return formatError(err);
+    }
+  }
+);
+
+server.registerTool(
   "list_infinitey_tools",
   {
     description:
