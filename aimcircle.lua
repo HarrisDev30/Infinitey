@@ -36,16 +36,22 @@ end
 -- ---------- config ----------
 local DEFAULTS = {
 	enabled = false,
-	fovRadius = 120,   -- pixels
-	aimSpeed = 45,     -- 1..100 (% per 60fps frame blend)
-	maxDistance = 500, -- studs
-	aimPart = "Head",  -- "Head" | "Body"
+	snapMode = true,     -- instant hard-snap onto target
+	stickyTarget = true, -- keep locked target until dead/out of range
+	fovRadius = 120,     -- pixels
+	aimSpeed = 65,       -- 1..100 (% per 60fps frame blend when snapMode is OFF)
+	maxDistance = 500,   -- studs
+	aimPart = "Head",    -- "Head" | "Body"
 	teamCheck = true,
 	wallCheck = false,
 	showCircle = true,
 }
 
 local FEATURES = {
+	{ key = "snapMode", label = "Snap Lock", kind = "toggle",
+		format = function(v) return v and "ON" or "OFF" end },
+	{ key = "stickyTarget", label = "Sticky Target", kind = "toggle",
+		format = function(v) return v and "ON" or "OFF" end },
 	{ key = "fovRadius", label = "FOV Radius", kind = "slider", min = 20, max = 360, step = 1,
 		format = function(v) return tostring(math.round(v)) .. " px" end },
 	{ key = "aimSpeed", label = "Aim Speed", kind = "slider", min = 1, max = 100, step = 1,
@@ -453,10 +459,15 @@ local function selectTab(name)
 end
 
 for _, name in ipairs({ "Aimbot", "Target", "Visuals" }) do
-	local page = Instance.new("Frame")
+	local page = Instance.new("ScrollingFrame")
 	page.Name = name .. "Page"
 	page.Size = UDim2.fromScale(1, 1)
 	page.BackgroundTransparency = 1
+	page.BorderSizePixel = 0
+	page.ScrollBarThickness = 3
+	page.ScrollBarImageColor3 = Color3.fromRGB(70, 78, 96)
+	page.CanvasSize = UDim2.new(0, 0, 0, 0)
+	page.AutomaticCanvasSize = Enum.AutomaticSize.Y
 	page.Visible = false
 	page.Parent = content
 
@@ -654,20 +665,24 @@ do
 	local page = pages["Aimbot"]
 	local r1 = makeSwitchRow(page, "enabled", "Auto-lock target inside circle", 46)
 	r1.LayoutOrder = 1
-	local r2 = makeSliderRow(page, "aimSpeed")
+	local r2 = makeSwitchRow(page, "snapMode", "Instant hard-snap (ignore speed)", 44)
 	r2.LayoutOrder = 2
-	local r3 = makeSegmentedRow(page, "aimPart")
+	local r3 = makeSliderRow(page, "aimSpeed")
 	r3.LayoutOrder = 3
+	local r4 = makeSegmentedRow(page, "aimPart")
+	r4.LayoutOrder = 4
 end
 
 do
 	local page = pages["Target"]
-	local r1 = makeSliderRow(page, "maxDistance")
+	local r1 = makeSwitchRow(page, "stickyTarget", "Stay locked onto current target", 44)
 	r1.LayoutOrder = 1
-	local r2 = makeSwitchRow(page, "teamCheck", "Ignore teammates", 44)
+	local r2 = makeSliderRow(page, "maxDistance")
 	r2.LayoutOrder = 2
-	local r3 = makeSwitchRow(page, "wallCheck", "Require line of sight", 44)
+	local r3 = makeSwitchRow(page, "teamCheck", "Ignore teammates", 44)
 	r3.LayoutOrder = 3
+	local r4 = makeSwitchRow(page, "wallCheck", "Require line of sight", 44)
+	r4.LayoutOrder = 4
 end
 
 do
@@ -933,46 +948,45 @@ local function hasLineOfSight(camPos, targetPos, targetChar, localChar)
 	return result == nil
 end
 
+local function evaluatePlayer(pl, cam, camPos, center, localChar, radiusLimit)
+	if not pl or pl == player or not pl.Parent then return nil end
+	local char = getCharacter(pl)
+	if not char or char == localChar then return nil end
+	local hum = char:FindFirstChildOfClass("Humanoid")
+	if not hum or hum.Health <= 0 then return nil end
+	if config.teamCheck and isSameTeam(player, pl) then return nil end
+	local aimPos = getAimPosition(char)
+	if not aimPos then return nil end
+	local dist3d = (aimPos - camPos).Magnitude
+	if dist3d > config.maxDistance then return nil end
+	local screenPos, onScreen = cam:WorldToViewportPoint(aimPos)
+	if not onScreen or screenPos.Z <= 0 then return nil end
+	local dist2d = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
+	if dist2d > radiusLimit then return nil end
+	if config.wallCheck and not hasLineOfSight(camPos, aimPos, char, localChar) then return nil end
+	return char, aimPos, dist2d
+end
+
 local function findBestTarget(cam)
 	local vp = cam.ViewportSize
 	local center = vp * 0.5
 	local camPos = cam.CFrame.Position
 	local localChar = getCharacter(player)
 
-	local bestChar, bestPos, bestDist, bestPlayer = nil, nil, math.huge, nil
+	-- Sticky target: stay locked onto current target with 1.35x circle hysteresis
+	if config.stickyTarget and state.targetPlayer then
+		local stickyRadius = config.fovRadius * 1.35
+		local sChar, sPos, sDist = evaluatePlayer(state.targetPlayer, cam, camPos, center, localChar, stickyRadius)
+		if sChar then
+			return state.targetPlayer, sChar, sPos, sDist
+		end
+	end
 
+	local bestChar, bestPos, bestDist, bestPlayer = nil, nil, math.huge, nil
 	for _, pl in ipairs(Players:GetPlayers()) do
-		if pl ~= player then
-			local char = getCharacter(pl)
-			if char and char ~= localChar then
-				local hum = char:FindFirstChildOfClass("Humanoid")
-				local valid = hum ~= nil and hum.Health > 0
-				if valid and config.teamCheck and isSameTeam(player, pl) then
-					valid = false
-				end
-				if valid then
-					local aimPos = getAimPosition(char)
-					if aimPos then
-						local dist3d = (aimPos - camPos).Magnitude
-						if dist3d <= config.maxDistance then
-							local screenPos, onScreen = cam:WorldToViewportPoint(aimPos)
-							if onScreen and screenPos.Z > 0 then
-								local screenVec = Vector2.new(screenPos.X, screenPos.Y)
-								local dist2d = (screenVec - center).Magnitude
-								if dist2d <= config.fovRadius and dist2d < bestDist then
-									local visible = true
-									if config.wallCheck then
-										visible = hasLineOfSight(camPos, aimPos, char, localChar)
-									end
-									if visible then
-										bestChar, bestPos, bestDist, bestPlayer = char, aimPos, dist2d, pl
-									end
-								end
-							end
-						end
-					end
-				end
-			end
+		local char, aimPos, dist2d = evaluatePlayer(pl, cam, camPos, center, localChar, config.fovRadius)
+		if char and dist2d < bestDist then
+			bestChar, bestPos, bestDist, bestPlayer = char, aimPos, dist2d, pl
 		end
 	end
 
@@ -984,14 +998,19 @@ local function applyAim(cam, targetPos, dt)
 	local toTarget = targetPos - origin
 	if toTarget.Magnitude < 0.01 then return end
 	local desired = toTarget.Unit
-	local current = cam.CFrame.LookVector
-	local speed = math.clamp(config.aimSpeed / 100, 0.01, 1)
-	local alpha = 1 - (1 - speed) ^ (dt * 60)
-	local newLook = current:Lerp(desired, alpha)
-	if newLook.Magnitude < 1e-4 then
+	local newLook
+	if config.snapMode then
 		newLook = desired
 	else
-		newLook = newLook.Unit
+		local current = cam.CFrame.LookVector
+		local speed = math.clamp(config.aimSpeed / 100, 0.01, 1)
+		local alpha = 1 - (1 - speed) ^ (dt * 60)
+		newLook = current:Lerp(desired, alpha)
+		if newLook.Magnitude < 1e-4 then
+			newLook = desired
+		else
+			newLook = newLook.Unit
+		end
 	end
 	if math.abs(newLook.Y) > 0.999 then
 		cam.CFrame = CFrame.lookAt(origin, origin + newLook, Vector3.zAxis)
@@ -1066,7 +1085,7 @@ local function onRender()
 	end
 end
 
-RunService:BindToRenderStep("__InfiniteyAimCircle", Enum.RenderPriority.Last.Value, safe(onRender))
+RunService:BindToRenderStep("__InfiniteyAimCircle", Enum.RenderPriority.Last.Value + 1, safe(onRender))
 
 -- ---------- keyboard shortcuts ----------
 track(UserInputService.InputBegan:Connect(safe(function(input, gameProcessed)
