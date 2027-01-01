@@ -947,9 +947,34 @@ local function findFirstPart(character, names)
 end
 
 local smoothedVelCache = setmetatable({}, { __mode = "k" })
+local lastPosCache = setmetatable({}, { __mode = "k" })
+local losCache = setmetatable({}, { __mode = "k" })
 local MAX_PRED_OFFSET = 2.5
+local TELEPORT_RESET_DIST = 25
+local MAX_RAW_SPEED = 250
+local VEL_SMOOTH_K = 15
+local LOS_CACHE_TTL = 0.07
 
-local function getAimPosition(character)
+local StatsService = game:GetService("Stats")
+local lastPingRead = 0
+local cachedHalfRtt = 0
+
+local function getHalfRtt()
+	local now = os.clock()
+	if now - lastPingRead < 0.25 then
+		return cachedHalfRtt
+	end
+	lastPingRead = now
+	local ok, ms = pcall(function()
+		return StatsService.Network.ServerStatsItem["Data Ping"]:GetValue()
+	end)
+	if ok and type(ms) == "number" and ms >= 0 then
+		cachedHalfRtt = math.clamp((ms / 1000) * 0.5, 0, 0.25)
+	end
+	return cachedHalfRtt
+end
+
+local function getAimPosition(character, dt)
 	local names = config.aimPart == "Body" and BODY_NAMES or HEAD_NAMES
 	local part = findFirstPart(character, names)
 	if not part then
@@ -957,13 +982,24 @@ local function getAimPosition(character)
 	end
 	if not part then return nil end
 	local pos = part.Position
+	local prevPos = lastPosCache[character]
+	lastPosCache[character] = pos
+	if prevPos and (pos - prevPos).Magnitude > TELEPORT_RESET_DIST then
+		smoothedVelCache[character] = nil
+	end
 	if config.prediction > 0 then
 		local rawVel = part.AssemblyLinearVelocity or Vector3.zero
+		if rawVel.Magnitude > MAX_RAW_SPEED then
+			smoothedVelCache[character] = nil
+			rawVel = Vector3.zero
+		end
 		local prevVel = smoothedVelCache[character]
-		local vel = prevVel and prevVel:Lerp(rawVel, 0.25) or rawVel
+		local blend = math.clamp(1 - math.exp(-VEL_SMOOTH_K * (dt or 0.016)), 0, 1)
+		local vel = prevVel and prevVel:Lerp(rawVel, blend) or rawVel
 		smoothedVelCache[character] = vel
 		if vel.Magnitude > 0.1 then
-			local leadTime = (config.prediction / 100) * 0.15
+			local baseLead = 0.15 + getHalfRtt() * 0.5
+			local leadTime = (config.prediction / 100) * math.clamp(baseLead, 0.05, 0.25)
 			local offset = Vector3.new(vel.X, vel.Y * 0.4, vel.Z) * leadTime
 			if offset.Magnitude > MAX_PRED_OFFSET then
 				offset = offset.Unit * MAX_PRED_OFFSET
@@ -994,7 +1030,11 @@ local function isSameTeam(a, b)
 	return ta ~= nil and tb ~= nil and ta == tb
 end
 
-local function hasLineOfSight(camPos, targetPos, targetChar, localChar)
+local function hasLineOfSight(camPos, targetPos, targetChar, localChar, now)
+	local cached = losCache[targetChar]
+	if cached and (now - cached.at) < LOS_CACHE_TTL then
+		return cached.visible
+	end
 	local params = RaycastParams.new()
 	params.FilterType = Enum.RaycastFilterType.Exclude
 	local ignore = {}
@@ -1003,29 +1043,31 @@ local function hasLineOfSight(camPos, targetPos, targetChar, localChar)
 	params.FilterDescendantsInstances = ignore
 	params.IgnoreWater = true
 	local result = workspace:Raycast(camPos, targetPos - camPos, params)
-	return result == nil
+	local visible = result == nil
+	losCache[targetChar] = { at = now, visible = visible }
+	return visible
 end
 
-local function evaluatePlayer(pl, cam, camPos, center, localChar, radiusLimit)
+local function evaluatePlayer(pl, cam, camPos, center, localChar, radiusLimit, dt, now)
 	if not pl or pl == player or not pl.Parent then return nil end
 	local char = getCharacter(pl)
 	if not char or char == localChar then return nil end
 	local hum = char:FindFirstChildOfClass("Humanoid")
 	if not hum or hum.Health <= 0 then return nil end
 	if config.teamCheck and isSameTeam(player, pl) then return nil end
-	local aimPos = getAimPosition(char)
-	if not aimPos then return nil end
+	local aimPos, aimPart = getAimPosition(char, dt)
+	if not aimPos or not aimPart then return nil end
 	local dist3d = (aimPos - camPos).Magnitude
 	if dist3d > config.maxDistance then return nil end
 	local screenPos, onScreen = cam:WorldToViewportPoint(aimPos)
 	if not onScreen or screenPos.Z <= 0 then return nil end
 	local dist2d = (Vector2.new(screenPos.X, screenPos.Y) - center).Magnitude
 	if dist2d > radiusLimit then return nil end
-	if config.wallCheck and not hasLineOfSight(camPos, aimPos, char, localChar) then return nil end
-	return char, aimPos, dist2d
+	if config.wallCheck and not hasLineOfSight(camPos, aimPos, char, localChar, now) then return nil end
+	return char, aimPos, dist2d, aimPart
 end
 
-local function findBestTarget(cam, now)
+local function findBestTarget(cam, now, dt)
 	local vp = cam.ViewportSize
 	local center = vp * 0.5
 	local camPos = cam.CFrame.Position
@@ -1034,10 +1076,10 @@ local function findBestTarget(cam, now)
 	-- Sticky target: stay locked onto current target with 1.35x circle hysteresis
 	if config.stickyTarget and state.targetPlayer then
 		local stickyRadius = config.fovRadius * 1.35
-		local sChar, sPos, sDist = evaluatePlayer(state.targetPlayer, cam, camPos, center, localChar, stickyRadius)
+		local sChar, sPos, sDist, sPart = evaluatePlayer(state.targetPlayer, cam, camPos, center, localChar, stickyRadius, dt, now)
 		if sChar then
 			state.lastLockAt = now
-			return state.targetPlayer, sChar, sPos, sDist
+			return state.targetPlayer, sChar, sPos, sDist, sPart
 		end
 		-- Anti-snapback grace window: hold lock briefly if target slips out during a quick strafe
 		if config.lockGraceTime > 0 and (now - (state.lastLockAt or 0)) <= config.lockGraceTime then
@@ -1046,12 +1088,12 @@ local function findBestTarget(cam, now)
 				local char = getCharacter(pl)
 				local hum = char and char:FindFirstChildOfClass("Humanoid")
 				if char and char ~= localChar and hum and hum.Health > 0 and (not config.teamCheck or not isSameTeam(player, pl)) then
-					local aimPos = getAimPosition(char)
-					if aimPos and (aimPos - camPos).Magnitude <= config.maxDistance then
+					local aimPos, aimPart = getAimPosition(char, dt)
+					if aimPos and aimPart and (aimPos - camPos).Magnitude <= config.maxDistance then
 						local sp = cam:WorldToViewportPoint(aimPos)
 						if sp.Z > 0 then
 							local dist2d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-							return pl, char, aimPos, dist2d
+							return pl, char, aimPos, dist2d, aimPart
 						end
 					end
 				end
@@ -1059,18 +1101,22 @@ local function findBestTarget(cam, now)
 		end
 	end
 
-	local bestChar, bestPos, bestDist, bestPlayer = nil, nil, math.huge, nil
+	local bestChar, bestPos, bestDist, bestScore, bestPlayer, bestPart = nil, nil, math.huge, math.huge, nil, nil
+	local stickyBias = config.fovRadius * 0.18
 	for _, pl in ipairs(Players:GetPlayers()) do
-		local char, aimPos, dist2d = evaluatePlayer(pl, cam, camPos, center, localChar, config.fovRadius)
-		if char and dist2d < bestDist then
-			bestChar, bestPos, bestDist, bestPlayer = char, aimPos, dist2d, pl
+		local char, aimPos, dist2d, aimPart = evaluatePlayer(pl, cam, camPos, center, localChar, config.fovRadius, dt, now)
+		if char then
+			local score = (pl == state.targetPlayer) and (dist2d - stickyBias) or dist2d
+			if score < bestScore then
+				bestChar, bestPos, bestDist, bestScore, bestPlayer, bestPart = char, aimPos, dist2d, score, pl, aimPart
+			end
 		end
 	end
 
 	if bestPlayer then
 		state.lastLockAt = now
 	end
-	return bestPlayer, bestChar, bestPos, bestDist
+	return bestPlayer, bestChar, bestPos, bestDist, bestPart
 end
 
 local function applyAim(cam, targetPos, dt, dist2d)
@@ -1085,11 +1131,14 @@ local function applyAim(cam, targetPos, dt, dist2d)
 	elseif dist2d and config.deadzone > 0 and dist2d <= config.deadzone then
 		newLook = current
 	else
-		-- Exponential ease-out smoothing with dynamic catch-up boost for fast targets
+		-- Resolution-independent smoothstep catch-up curve
 		local speed = math.clamp(config.aimSpeed / 100, 0.01, 1)
 		local gapFactor = 1
-		if dist2d and dist2d > 25 then
-			gapFactor = 1 + math.clamp((dist2d - 25) / 75, 0, 2)
+		if dist2d then
+			local ratio = dist2d / math.max(1, config.fovRadius)
+			local t = math.clamp((ratio - 0.15) / 0.70, 0, 1)
+			local smoothT = t * t * (3 - 2 * t)
+			gapFactor = 1 + 2 * smoothT
 		end
 		local alpha = 1 - math.exp(-speed * 18 * gapFactor * dt)
 		newLook = current:Lerp(desired, math.clamp(alpha, 0, 1))
@@ -1367,15 +1416,18 @@ local function onRender()
 	if not cam then return end
 
 	local now = os.clock()
-	local dt = math.clamp(now - lastFrame, 0, 0.1)
+	local dt = math.clamp(now - lastFrame, 0, 0.05)
 	lastFrame = now
 
-	local targetPlayer, targetChar, targetPos, targetDist = nil, nil, nil, nil
+	local targetPlayer, targetChar, targetPos, targetDist, targetPart = nil, nil, nil, nil, nil
 
 	if config.enabled then
-		targetPlayer, targetChar, targetPos, targetDist = findBestTarget(cam, now)
-		if targetPos then
-			applyAim(cam, targetPos, dt, targetDist)
+		targetPlayer, targetChar, targetPos, targetDist, targetPart = findBestTarget(cam, now, dt)
+		if targetPos and targetPlayer and targetPlayer.Parent and targetChar and targetChar.Parent and targetPart and targetPart.Parent then
+			local hum = targetChar:FindFirstChildOfClass("Humanoid")
+			if hum and hum.Health > 0 and (not config.teamCheck or not isSameTeam(player, targetPlayer)) then
+				applyAim(cam, targetPos, dt, targetDist)
+			end
 		elseif state.lastAimLook then
 			-- Smooth release blend so losing lock doesn't teleport the camera back
 			local camLook = cam.CFrame.LookVector
@@ -1474,6 +1526,13 @@ end))
 
 function state.destroy()
 	state.alive = false
+	state.lastAimLook = nil
+	state.target = nil
+	state.targetPlayer = nil
+	state.targetDist = nil
+	table.clear(smoothedVelCache)
+	table.clear(lastPosCache)
+	table.clear(losCache)
 	pcall(function()
 		RunService:UnbindFromRenderStep("__InfiniteyAimCircle")
 	end)
