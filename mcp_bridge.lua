@@ -531,7 +531,18 @@ local function runWebSocketLoop(connectFn)
 	end)
 
 	ws.OnClose:Connect(function()
-		wsConnection = nil
+		if wsConnection == ws then
+			wsConnection = nil
+		end
+		if running then
+			task.delay(3, function()
+				if running and not wsConnection then
+					if runWebSocketLoop(connectFn) then
+						print("[Infinitey MCP] Reconnected via WebSocket to " .. WS_URL)
+					end
+				end
+			end)
+		end
 	end)
 
 	task.spawn(function()

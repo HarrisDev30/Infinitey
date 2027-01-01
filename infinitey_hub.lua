@@ -3,6 +3,7 @@
 
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
+local HttpService = game:GetService("HttpService")
 local LogService = game:GetService("LogService")
 local UserInputService = game:GetService("UserInputService")
 
@@ -15,6 +16,39 @@ end
 
 local config = env.InfiniteyHubConfig or {}
 local BASE_URL = config.baseUrl or "https://raw.githubusercontent.com/HarrisDev30/Infinitey/main/"
+local CONFIG_FILE = "infinitey_mcp_config.json"
+
+local function loadSavedMcpConfig()
+	if type(readfile) == "function" and type(isfile) == "function" then
+		local okExists, exists = pcall(isfile, CONFIG_FILE)
+		if okExists and exists then
+			local okRead, raw = pcall(readfile, CONFIG_FILE)
+			if okRead and type(raw) == "string" then
+				local okDec, tbl = pcall(function() return HttpService:JSONDecode(raw) end)
+				if okDec and type(tbl) == "table" then
+					return tbl
+				end
+			end
+		end
+	end
+	return nil
+end
+
+local function saveMcpConfig(tbl)
+	if type(writefile) == "function" then
+		pcall(function()
+			writefile(CONFIG_FILE, HttpService:JSONEncode(tbl))
+		end)
+	end
+end
+
+local savedMcp = loadSavedMcpConfig() or {}
+if savedMcp.host and not (env.InfiniteyMCPConfig and env.InfiniteyMCPConfig.host) then
+	env.InfiniteyMCPConfig = {
+		host = savedMcp.host,
+		port = tonumber(savedMcp.port) or 38451,
+	}
+end
 
 local TOOLS = {
 	{ name = "Infinite Yield", path = "iyfd.lua" },
@@ -281,7 +315,7 @@ portInput.Parent = mcpPage
 Instance.new("UICorner", portInput).CornerRadius = UDim.new(0, 6)
 
 local mcpConnectBtn = Instance.new("TextButton")
-mcpConnectBtn.Size = UDim2.new(1, 0, 0, 30)
+mcpConnectBtn.Size = UDim2.new(0.62, -3, 0, 30)
 mcpConnectBtn.Position = UDim2.new(0, 0, 0, 74)
 mcpConnectBtn.BackgroundColor3 = Color3.fromRGB(46, 138, 87)
 mcpConnectBtn.Font = Enum.Font.GothamBold
@@ -290,6 +324,18 @@ mcpConnectBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
 mcpConnectBtn.TextSize = 12
 mcpConnectBtn.Parent = mcpPage
 Instance.new("UICorner", mcpConnectBtn).CornerRadius = UDim.new(0, 6)
+
+local autoConnect = savedMcp.autoConnect == true
+local autoBtn = Instance.new("TextButton")
+autoBtn.Size = UDim2.new(0.38, -3, 0, 30)
+autoBtn.Position = UDim2.new(0.62, 3, 0, 74)
+autoBtn.BackgroundColor3 = autoConnect and Color3.fromRGB(56, 107, 212) or Color3.fromRGB(46, 52, 66)
+autoBtn.Font = Enum.Font.GothamBold
+autoBtn.Text = autoConnect and "Auto: ON" or "Auto: OFF"
+autoBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+autoBtn.TextSize = 11
+autoBtn.Parent = mcpPage
+Instance.new("UICorner", autoBtn).CornerRadius = UDim.new(0, 6)
 
 local mcpStatusLbl = Instance.new("TextLabel")
 mcpStatusLbl.Size = UDim2.new(1, 0, 0, 32)
@@ -456,12 +502,31 @@ searchBox:GetPropertyChangedSignal("Text"):Connect(function()
 	end
 end)
 
-mcpConnectBtn.MouseButton1Click:Connect(function()
+local function connectMcpFromInputs()
 	local h = hostInput.Text ~= "" and hostInput.Text or "127.0.0.1"
 	local p = tonumber(portInput.Text) or 38451
 	env.InfiniteyMCPConfig = { host = h, port = p }
+	saveMcpConfig({ host = h, port = p, autoConnect = autoConnect })
 	mcpStatusLbl.Text = "Connecting to " .. h .. ":" .. tostring(p) .. "..."
 	runTool({ name = "MCP Bridge", path = "mcp_bridge.lua" }, mcpConnectBtn, "Connect MCP")
+end
+
+mcpConnectBtn.MouseButton1Click:Connect(function()
+	if not savedMcp.host then
+		autoConnect = true
+		autoBtn.Text = "Auto: ON"
+		autoBtn.BackgroundColor3 = Color3.fromRGB(56, 107, 212)
+	end
+	connectMcpFromInputs()
+end)
+
+autoBtn.MouseButton1Click:Connect(function()
+	autoConnect = not autoConnect
+	autoBtn.Text = autoConnect and "Auto: ON" or "Auto: OFF"
+	autoBtn.BackgroundColor3 = autoConnect and Color3.fromRGB(56, 107, 212) or Color3.fromRGB(46, 52, 66)
+	local h = hostInput.Text ~= "" and hostInput.Text or "127.0.0.1"
+	local p = tonumber(portInput.Text) or 38451
+	saveMcpConfig({ host = h, port = p, autoConnect = autoConnect })
 end)
 
 -- Hide / Open / Close
@@ -536,3 +601,7 @@ makeDraggable(toggleBtn, toggleBtn, function()
 end)
 
 appendLog("[Infinitey] Ready. Tap 'IY' anytime to hide/open.")
+
+if autoConnect and hostInput.Text ~= "" then
+	connectMcpFromInputs()
+end
