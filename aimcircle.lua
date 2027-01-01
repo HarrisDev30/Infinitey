@@ -34,70 +34,52 @@ if type(prev) == "table" and type(prev.destroy) == "function" then
 end
 
 -- ---------- config ----------
-local DEFAULTS = {
-	enabled = false,
-	snapMode = true,     -- instant hard-snap onto target
-	stickyTarget = true, -- keep locked target until dead/out of range
-	fovRadius = 120,     -- pixels
-	aimSpeed = 35,       -- 1..100 (smooth tracking speed when snapMode is OFF)
-	deadzone = 3,        -- px (stop micro-correcting when already on target)
-	lockGraceTime = 0.25,-- seconds to hold target during quick strafes/flicks
-	prediction = 0,      -- 0..100% velocity lead
-	maxDistance = 500,   -- studs
-	aimPart = "Head",    -- "Head" | "Body"
-	teamCheck = true,
-	wallCheck = false,
-	showCircle = true,
-	playerXRay = false,
-	espBoxes = false,
-	espNames = false,
-	espHealth = false,
-	espTracers = false,
-}
-
 local FEATURES = {
-	{ key = "snapMode", label = "Snap Lock", kind = "toggle",
+	{ key = "snapMode", label = "Snap Lock", kind = "toggle", default = true,
 		format = function(v) return v and "ON" or "OFF" end },
-	{ key = "stickyTarget", label = "Sticky Target", kind = "toggle",
+	{ key = "stickyTarget", label = "Sticky Target", kind = "toggle", default = true,
 		format = function(v) return v and "ON" or "OFF" end },
-	{ key = "fovRadius", label = "FOV Radius", kind = "slider", min = 20, max = 360, step = 1,
+	{ key = "fovRadius", label = "FOV Radius", kind = "slider", default = 120, min = 20, max = 360, step = 1,
 		format = function(v) return tostring(math.round(v)) .. " px" end },
-	{ key = "aimSpeed", label = "Aim Speed", kind = "slider", min = 1, max = 100, step = 1,
+	{ key = "aimSpeed", label = "Aim Speed", kind = "slider", default = 35, min = 1, max = 100, step = 1,
 		format = function(v) return tostring(math.round(v)) .. "%" end },
-	{ key = "deadzone", label = "Deadzone", kind = "slider", min = 0, max = 15, step = 1,
+	{ key = "deadzone", label = "Deadzone", kind = "slider", default = 3, min = 0, max = 15, step = 1,
 		format = function(v) return tostring(math.round(v)) .. " px" end },
-	{ key = "lockGraceTime", label = "Lock Grace", kind = "slider", min = 0, max = 0.6, step = 0.05,
+	{ key = "lockGraceTime", label = "Lock Grace", kind = "slider", default = 0.25, min = 0, max = 0.6, step = 0.05,
 		format = function(v) return string.format("%.2fs", v) end },
-	{ key = "prediction", label = "Prediction", kind = "slider", min = 0, max = 100, step = 5,
+	{ key = "prediction", label = "Prediction", kind = "slider", default = 0, min = 0, max = 100, step = 5,
 		format = function(v) return tostring(math.round(v)) .. "%" end },
-	{ key = "maxDistance", label = "Max Distance", kind = "slider", min = 50, max = 1000, step = 10,
+	{ key = "maxDistance", label = "Max Distance", kind = "slider", default = 500, min = 50, max = 1000, step = 10,
 		format = function(v) return tostring(math.round(v)) .. " studs" end },
-	{ key = "aimPart", label = "Target Bone", kind = "cycle", values = { "Head", "Body" },
+	{ key = "aimPart", label = "Target Bone", kind = "cycle", default = "Head", values = { "Head", "Body" },
 		format = function(v) return string.upper(tostring(v)) end },
-	{ key = "teamCheck", label = "Team Check", kind = "toggle",
+	{ key = "teamCheck", label = "Team Check", kind = "toggle", default = true,
 		format = function(v) return v and "ON" or "OFF" end },
-	{ key = "wallCheck", label = "Wall Check", kind = "toggle",
+	{ key = "wallCheck", label = "Wall Check", kind = "toggle", default = false,
 		format = function(v) return v and "ON" or "OFF" end },
-	{ key = "showCircle", label = "FOV Circle", kind = "toggle",
+	{ key = "showCircle", label = "FOV Circle", kind = "toggle", default = true,
 		format = function(v) return v and "ON" or "OFF" end },
-	{ key = "playerXRay", label = "Player X-Ray", kind = "toggle",
+	{ key = "playerXRay", label = "Player X-Ray", kind = "toggle", default = false,
 		format = function(v) return v and "ON" or "OFF" end },
-	{ key = "espBoxes", label = "ESP Boxes", kind = "toggle",
+	{ key = "espBoxes", label = "ESP Boxes", kind = "toggle", default = false,
 		format = function(v) return v and "ON" or "OFF" end },
-	{ key = "espNames", label = "ESP Names", kind = "toggle",
+	{ key = "espNames", label = "ESP Names", kind = "toggle", default = false,
 		format = function(v) return v and "ON" or "OFF" end },
-	{ key = "espHealth", label = "ESP Health", kind = "toggle",
+	{ key = "espHealth", label = "ESP Health", kind = "toggle", default = false,
 		format = function(v) return v and "ON" or "OFF" end },
-	{ key = "espTracers", label = "ESP Tracers", kind = "toggle",
+	{ key = "espTracers", label = "ESP Tracers", kind = "toggle", default = false,
 		format = function(v) return v and "ON" or "OFF" end },
 }
 
-local featureByKey = {}
+local DEFAULTS = { enabled = false }
+local featureByKey = {
+	enabled = { key = "enabled", label = "Aimbot", kind = "toggle", default = false,
+		format = function(v) return v and "ON" or "OFF" end },
+}
 for _, f in ipairs(FEATURES) do
+	DEFAULTS[f.key] = f.default
 	featureByKey[f.key] = f
 end
-featureByKey.enabled = { key = "enabled", label = "Aimbot", kind = "toggle",
-	format = function(v) return v and "ON" or "OFF" end }
 
 local function sanitizeValue(def, value)
 	if def.kind == "slider" then
@@ -133,7 +115,6 @@ local function loadConfig()
 						local v = sanitizeValue(def, tbl[key])
 						if v ~= nil then cfg[key] = v end
 					end
-					if type(tbl.enabled) == "boolean" then cfg.enabled = tbl.enabled end
 				end
 			end
 		end
@@ -154,6 +135,7 @@ if wasEnabled then config.enabled = true end
 
 local saveScheduled = false
 local function saveConfig()
+	saveScheduled = false
 	if type(writefile) ~= "function" then return end
 	pcall(function()
 		writefile(CONFIG_FILE, HttpService:JSONEncode(config))
@@ -343,9 +325,12 @@ menuBtnDot.Parent = menuBtn
 corner(menuBtnDot, 1)
 
 -- ---------- dedicated mobile menu ----------
+local function computeMenuSize(vp)
+	return math.clamp(vp.X - 24, 286, 380), math.clamp(vp.Y - 24, 260, 330)
+end
+
 local screenVp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-local MENU_W = math.clamp(screenVp.X - 24, 286, 380)
-local MENU_H = math.clamp(screenVp.Y - 24, 260, 330)
+local MENU_W, MENU_H = computeMenuSize(screenVp)
 
 local panel = Instance.new("Frame")
 panel.Name = "AimbotMenu"
@@ -497,20 +482,20 @@ for _, name in ipairs({ "Aimbot", "Target", "Visuals" }) do
 
 	local pageLayout = Instance.new("UIListLayout")
 	pageLayout.FillDirection = Enum.FillDirection.Vertical
-	pageLayout.Padding = UDim.new(0, 6)
+	pageLayout.Padding = UDim.new(0, 8)
 	pageLayout.SortOrder = Enum.SortOrder.LayoutOrder
 	pageLayout.Parent = page
 
 	local pagePad = Instance.new("UIPadding")
 	pagePad.PaddingLeft = UDim.new(0, 4)
 	pagePad.PaddingRight = UDim.new(0, 4)
-	pagePad.PaddingTop = UDim.new(0, 2)
-	pagePad.PaddingBottom = UDim.new(0, 2)
+	pagePad.PaddingTop = UDim.new(0, 4)
+	pagePad.PaddingBottom = UDim.new(0, 10)
 	pagePad.Parent = page
 	pages[name] = page
 
 	local tab = makeTextButton(tabBar, name)
-	tab.Size = UDim2.new(1 / 3, -3, 1, 0)
+	tab.Size = UDim2.new(1 / 3, -2, 1, 0)
 	tab.BackgroundColor3 = COLORS.tabIdle
 	tab.TextColor3 = Color3.fromRGB(158, 168, 186)
 	tab.TextSize = 11
@@ -522,27 +507,51 @@ for _, name in ipairs({ "Aimbot", "Target", "Visuals" }) do
 end
 
 -- ---------- mobile-friendly row builders ----------
-local sliderDrag = { activeTrack = nil, activeInput = nil }
+local sliderDrag = { activeTrack = nil, activeInput = nil, startX = 0, startY = 0, engaged = false }
+local SLIDER_DRAG_THRESHOLD = 6
 
 local function makeSliderRow(parent, key)
 	local def = featureByKey[key]
-	local card = makeCard(parent, 48)
+	local card = makeCard(parent, 54)
 	card.Name = key
 
 	local lbl = makeLabel(card, def.label, 12, COLORS.text, true)
-	lbl.Position = UDim2.fromOffset(10, 4)
+	lbl.Position = UDim2.fromOffset(10, 5)
 	lbl.Size = UDim2.new(1, -100, 0, 16)
 
 	local valLbl = makeLabel(card, "", 12, COLORS.accent, true)
 	valLbl.AnchorPoint = Vector2.new(1, 0)
-	valLbl.Position = UDim2.new(1, -10, 0, 4)
+	valLbl.Position = UDim2.new(1, -10, 0, 5)
 	valLbl.Size = UDim2.fromOffset(88, 16)
 	valLbl.TextXAlignment = Enum.TextXAlignment.Right
 
+	local minusBtn = makeTextButton(card, "-")
+	minusBtn.Position = UDim2.fromOffset(8, 25)
+	minusBtn.Size = UDim2.fromOffset(24, 24)
+	minusBtn.TextSize = 14
+	minusBtn.BackgroundColor3 = Color3.fromRGB(38, 42, 54)
+	corner(minusBtn, 0.35)
+
+	local plusBtn = makeTextButton(card, "+")
+	plusBtn.AnchorPoint = Vector2.new(1, 0)
+	plusBtn.Position = UDim2.new(1, -8, 0, 25)
+	plusBtn.Size = UDim2.fromOffset(24, 24)
+	plusBtn.TextSize = 14
+	plusBtn.BackgroundColor3 = Color3.fromRGB(38, 42, 54)
+	corner(plusBtn, 0.35)
+
+	local stepAmt = (def.step and def.step > 0) and def.step or 1
+	minusBtn.Activated:Connect(safe(function()
+		state.setConfig(key, (config[key] or def.default) - stepAmt)
+	end))
+	plusBtn.Activated:Connect(safe(function()
+		state.setConfig(key, (config[key] or def.default) + stepAmt)
+	end))
+
 	local track = Instance.new("Frame")
 	track.Name = "Track"
-	track.Position = UDim2.fromOffset(14, 22)
-	track.Size = UDim2.new(1, -28, 0, 24)
+	track.Position = UDim2.fromOffset(40, 25)
+	track.Size = UDim2.new(1, -80, 0, 24)
 	track.BackgroundTransparency = 1
 	track.Active = true
 	track.Parent = card
@@ -550,7 +559,7 @@ local function makeSliderRow(parent, key)
 	local bar = Instance.new("Frame")
 	bar.AnchorPoint = Vector2.new(0, 0.5)
 	bar.Position = UDim2.new(0, 0, 0.5, 0)
-	bar.Size = UDim2.new(1, 0, 0, 10)
+	bar.Size = UDim2.new(1, 0, 0, 8)
 	bar.BackgroundColor3 = Color3.fromRGB(44, 49, 62)
 	bar.BorderSizePixel = 0
 	bar.Parent = track
@@ -568,7 +577,7 @@ local function makeSliderRow(parent, key)
 	local knob = Instance.new("Frame")
 	knob.AnchorPoint = Vector2.new(0.5, 0.5)
 	knob.Position = UDim2.new(0.5, 0, 0.5, 0)
-	knob.Size = UDim2.fromOffset(22, 22)
+	knob.Size = UDim2.fromOffset(20, 20)
 	knob.BackgroundColor3 = Color3.fromRGB(240, 243, 250)
 	knob.BorderSizePixel = 0
 	knob.Parent = track
@@ -581,20 +590,13 @@ local function makeSliderRow(parent, key)
 		valLbl.Text = def.format and def.format(v) or tostring(v)
 	end
 
-	local function valueFromX(x)
-		local pos = track.AbsolutePosition
-		local width = math.max(1, track.AbsoluteSize.X)
-		local pct = math.clamp((x - pos.X) / width, 0, 1)
-		local raw = def.min + pct * (def.max - def.min)
-		return sanitizeValue(def, raw)
-	end
-
 	track.InputBegan:Connect(safe(function(input)
 		if not isPointerInput(input) then return end
 		sliderDrag.activeTrack = track
 		sliderDrag.activeInput = input
-		local v = valueFromX(input.Position.X)
-		state.setConfig(key, v)
+		sliderDrag.startX = input.Position.X
+		sliderDrag.startY = input.Position.Y
+		sliderDrag.engaged = false
 	end))
 
 	state.featureControls[key] = setVisual
@@ -821,6 +823,10 @@ function state.openMenu(open)
 	end
 	state.menuOpen = open == true
 	panel.Visible = state.menuOpen
+	if not state.menuOpen then
+		sliderDrag.activeTrack = nil
+		sliderDrag.activeInput = nil
+	end
 	menuBtn.BackgroundColor3 = state.menuOpen and COLORS.tabActive or Color3.fromRGB(26, 30, 40)
 end
 
@@ -898,6 +904,47 @@ end, true)
 
 makeDraggable(header, panel, nil, true)
 
+local vpConn = nil
+
+local function clampFrameToViewport(frame, vp)
+	local sz = frame.AbsoluteSize
+	local ap = frame.AnchorPoint
+	local minX = ap.X * sz.X
+	local minY = ap.Y * sz.Y
+	local maxX = math.max(minX, vp.X - (1 - ap.X) * sz.X)
+	local maxY = math.max(minY, vp.Y - (1 - ap.Y) * sz.Y)
+	frame.Position = UDim2.fromOffset(
+		math.clamp(frame.AbsolutePosition.X + minX, minX, maxX),
+		math.clamp(frame.AbsolutePosition.Y + minY, minY, maxY)
+	)
+end
+
+local function onViewportChanged()
+	local cam = workspace.CurrentCamera
+	if not cam then return end
+	local vp = cam.ViewportSize
+	MENU_W, MENU_H = computeMenuSize(vp)
+	panel.Size = UDim2.fromOffset(MENU_W, MENU_H)
+	clampFrameToViewport(panel, vp)
+	clampFrameToViewport(menuBtn, vp)
+end
+
+local function bindCameraViewport()
+	if vpConn then
+		pcall(function() vpConn:Disconnect() end)
+		vpConn = nil
+	end
+	local cam = workspace.CurrentCamera
+	if cam then
+		vpConn = cam:GetPropertyChangedSignal("ViewportSize"):Connect(safe(onViewportChanged))
+	end
+	state.lastAimLook = nil
+	onViewportChanged()
+end
+
+bindCameraViewport()
+track(workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(safe(bindCameraViewport)))
+
 masterBtn.Activated:Connect(safe(function()
 	state.toggleEnabled()
 end))
@@ -948,7 +995,13 @@ end
 
 local smoothedVelCache = setmetatable({}, { __mode = "k" })
 local lastPosCache = setmetatable({}, { __mode = "k" })
+local aimFrameCache = setmetatable({}, { __mode = "k" })
+local aimFrameId = 0
 local losCache = setmetatable({}, { __mode = "k" })
+local losParams = RaycastParams.new()
+losParams.FilterType = Enum.RaycastFilterType.Exclude
+losParams.IgnoreWater = true
+local losIgnore = {}
 local MAX_PRED_OFFSET = 2.5
 local TELEPORT_RESET_DIST = 25
 local MAX_RAW_SPEED = 250
@@ -975,6 +1028,10 @@ local function getHalfRtt()
 end
 
 local function getAimPosition(character, dt)
+	local cachedFrame = aimFrameCache[character]
+	if cachedFrame and cachedFrame.id == aimFrameId then
+		return cachedFrame.pos, cachedFrame.part
+	end
 	local names = config.aimPart == "Body" and BODY_NAMES or HEAD_NAMES
 	local part = findFirstPart(character, names)
 	if not part then
@@ -1007,6 +1064,7 @@ local function getAimPosition(character, dt)
 			pos = pos + offset
 		end
 	end
+	aimFrameCache[character] = { id = aimFrameId, pos = pos, part = part }
 	return pos, part
 end
 
@@ -1035,26 +1093,39 @@ local function hasLineOfSight(camPos, targetPos, targetChar, localChar, now)
 	if cached and (now - cached.at) < LOS_CACHE_TTL then
 		return cached.visible
 	end
-	local params = RaycastParams.new()
-	params.FilterType = Enum.RaycastFilterType.Exclude
-	local ignore = {}
-	if localChar then table.insert(ignore, localChar) end
-	if targetChar then table.insert(ignore, targetChar) end
-	params.FilterDescendantsInstances = ignore
-	params.IgnoreWater = true
-	local result = workspace:Raycast(camPos, targetPos - camPos, params)
+	table.clear(losIgnore)
+	if localChar then losIgnore[#losIgnore + 1] = localChar end
+	if targetChar then losIgnore[#losIgnore + 1] = targetChar end
+	losParams.FilterDescendantsInstances = losIgnore
+	local result = workspace:Raycast(camPos, targetPos - camPos, losParams)
 	local visible = result == nil
 	losCache[targetChar] = { at = now, visible = visible }
 	return visible
 end
 
-local function evaluatePlayer(pl, cam, camPos, center, localChar, radiusLimit, dt, now)
-	if not pl or pl == player or not pl.Parent then return nil end
-	local char = getCharacter(pl)
-	if not char or char == localChar then return nil end
-	local hum = char:FindFirstChildOfClass("Humanoid")
-	if not hum or hum.Health <= 0 then return nil end
-	if config.teamCheck and isSameTeam(player, pl) then return nil end
+local frameSnapshot = {}
+local function buildPlayerSnapshot(localChar)
+	table.clear(frameSnapshot)
+	for _, pl in ipairs(Players:GetPlayers()) do
+		if pl ~= player and pl.Parent then
+			local char = getCharacter(pl)
+			if char and char ~= localChar then
+				local hum = char:FindFirstChildOfClass("Humanoid")
+				if hum and hum.Health > 0 then
+					local isEnemy = (not config.teamCheck) or (not isSameTeam(player, pl))
+					if isEnemy then
+						frameSnapshot[pl] = { char = char, hum = hum }
+					end
+				end
+			end
+		end
+	end
+	return frameSnapshot
+end
+
+local function evaluatePlayer(pl, snap, cam, camPos, center, localChar, radiusLimit, dt, now)
+	if not snap then return nil end
+	local char = snap.char
 	local aimPos, aimPart = getAimPosition(char, dt)
 	if not aimPos or not aimPart then return nil end
 	local dist3d = (aimPos - camPos).Magnitude
@@ -1067,35 +1138,29 @@ local function evaluatePlayer(pl, cam, camPos, center, localChar, radiusLimit, d
 	return char, aimPos, dist2d, aimPart
 end
 
-local function findBestTarget(cam, now, dt)
+local function findBestTarget(cam, now, dt, localChar, snapshot)
+	aimFrameId += 1
 	local vp = cam.ViewportSize
 	local center = vp * 0.5
 	local camPos = cam.CFrame.Position
-	local localChar = getCharacter(player)
 
 	-- Sticky target: stay locked onto current target with 1.35x circle hysteresis
 	if config.stickyTarget and state.targetPlayer then
 		local stickyRadius = config.fovRadius * 1.35
-		local sChar, sPos, sDist, sPart = evaluatePlayer(state.targetPlayer, cam, camPos, center, localChar, stickyRadius, dt, now)
+		local snap = snapshot[state.targetPlayer]
+		local sChar, sPos, sDist, sPart = evaluatePlayer(state.targetPlayer, snap, cam, camPos, center, localChar, stickyRadius, dt, now)
 		if sChar then
 			state.lastLockAt = now
 			return state.targetPlayer, sChar, sPos, sDist, sPart
 		end
 		-- Anti-snapback grace window: hold lock briefly if target slips out during a quick strafe
-		if config.lockGraceTime > 0 and (now - (state.lastLockAt or 0)) <= config.lockGraceTime then
-			local pl = state.targetPlayer
-			if pl.Parent and pl ~= player then
-				local char = getCharacter(pl)
-				local hum = char and char:FindFirstChildOfClass("Humanoid")
-				if char and char ~= localChar and hum and hum.Health > 0 and (not config.teamCheck or not isSameTeam(player, pl)) then
-					local aimPos, aimPart = getAimPosition(char, dt)
-					if aimPos and aimPart and (aimPos - camPos).Magnitude <= config.maxDistance then
-						local sp = cam:WorldToViewportPoint(aimPos)
-						if sp.Z > 0 then
-							local dist2d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
-							return pl, char, aimPos, dist2d, aimPart
-						end
-					end
+		if snap and config.lockGraceTime > 0 and (now - (state.lastLockAt or 0)) <= config.lockGraceTime then
+			local aimPos, aimPart = getAimPosition(snap.char, dt)
+			if aimPos and aimPart and (aimPos - camPos).Magnitude <= config.maxDistance then
+				local sp = cam:WorldToViewportPoint(aimPos)
+				if sp.Z > 0 then
+					local dist2d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+					return state.targetPlayer, snap.char, aimPos, dist2d, aimPart
 				end
 			end
 		end
@@ -1103,8 +1168,8 @@ local function findBestTarget(cam, now, dt)
 
 	local bestChar, bestPos, bestDist, bestScore, bestPlayer, bestPart = nil, nil, math.huge, math.huge, nil, nil
 	local stickyBias = config.fovRadius * 0.18
-	for _, pl in ipairs(Players:GetPlayers()) do
-		local char, aimPos, dist2d, aimPart = evaluatePlayer(pl, cam, camPos, center, localChar, config.fovRadius, dt, now)
+	for pl, snap in pairs(snapshot) do
+		local char, aimPos, dist2d, aimPart = evaluatePlayer(pl, snap, cam, camPos, center, localChar, config.fovRadius, dt, now)
 		if char then
 			local score = (pl == state.targetPlayer) and (dist2d - stickyBias) or dist2d
 			if score < bestScore then
@@ -1169,7 +1234,7 @@ local function clearPlayerXRay()
 	end
 end
 
-local function syncPlayerXRay(lockedPlayer)
+local function syncPlayerXRay(lockedPlayer, snapshot)
 	if not config.playerXRay then
 		if next(xrayHighlights) ~= nil then
 			clearPlayerXRay()
@@ -1178,30 +1243,26 @@ local function syncPlayerXRay(lockedPlayer)
 	end
 
 	local seen = {}
-	for _, pl in ipairs(Players:GetPlayers()) do
-		if pl ~= player and pl.Parent then
-			local char = getCharacter(pl)
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			local skipTeam = config.teamCheck and isSameTeam(player, pl)
-			if char and hum and hum.Health > 0 and not skipTeam then
-				seen[pl] = true
-				local hl = xrayHighlights[pl]
-				if not hl or not hl.Parent then
-					hl = Instance.new("Highlight")
-					hl.Name = "InfiniteyPlayerXRay"
-					hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
-					hl.FillTransparency = 0.55
-					hl.OutlineTransparency = 0.05
-					hl.Parent = gui
-					xrayHighlights[pl] = hl
-				end
-				if hl.Adornee ~= char then
-					hl.Adornee = char
-				end
-				local col = (pl == lockedPlayer) and COLORS.red or COLORS.accent
-				hl.FillColor = col
-				hl.OutlineColor = Color3.fromRGB(255, 255, 255)
-			end
+	for pl, snap in pairs(snapshot) do
+		local char = snap.char
+		seen[pl] = true
+		local hl = xrayHighlights[pl]
+		if not hl or not hl.Parent then
+			hl = Instance.new("Highlight")
+			hl.Name = "InfiniteyPlayerXRay"
+			hl.DepthMode = Enum.HighlightDepthMode.AlwaysOnTop
+			hl.FillTransparency = 0.55
+			hl.OutlineTransparency = 0.05
+			hl.OutlineColor = Color3.fromRGB(255, 255, 255)
+			hl.Parent = gui
+			xrayHighlights[pl] = hl
+		end
+		if hl.Adornee ~= char then
+			hl.Adornee = char
+		end
+		local col = (pl == lockedPlayer) and COLORS.red or COLORS.accent
+		if hl.FillColor ~= col then
+			hl.FillColor = col
 		end
 	end
 
@@ -1305,7 +1366,7 @@ local function getOrCreateEspEntry(pl)
 	return entry
 end
 
-local function updateESP(cam, lockedPlayer)
+local function updateESP(cam, lockedPlayer, snapshot)
 	local anyOn = config.espBoxes or config.espNames or config.espHealth or config.espTracers
 	if not anyOn then
 		if next(espEntries) ~= nil then
@@ -1317,84 +1378,88 @@ local function updateESP(cam, lockedPlayer)
 	local vp = cam.ViewportSize
 	local camPos = cam.CFrame.Position
 	local tracerOrigin = Vector2.new(vp.X * 0.5, vp.Y - 4)
-	local localChar = getCharacter(player)
 	local seen = {}
 
-	for _, pl in ipairs(Players:GetPlayers()) do
-		if pl ~= player and pl.Parent then
-			local char = getCharacter(pl)
-			local hum = char and char:FindFirstChildOfClass("Humanoid")
-			local skipTeam = config.teamCheck and isSameTeam(player, pl)
-			if char and char ~= localChar and hum and hum.Health > 0 and not skipTeam then
-				local rootPart = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
-				if rootPart and rootPart:IsA("BasePart") then
-					local dist3d = (rootPart.Position - camPos).Magnitude
-					if dist3d <= config.maxDistance then
-						local topWorld = rootPart.Position + Vector3.new(0, 2.7, 0)
-						local botWorld = rootPart.Position - Vector3.new(0, 3.1, 0)
-						local topS, topOn = cam:WorldToViewportPoint(topWorld)
-						local botS, botOn = cam:WorldToViewportPoint(botWorld)
-						if topS.Z > 0 and botS.Z > 0 and (topOn or botOn) then
-							seen[pl] = true
-							local entry = getOrCreateEspEntry(pl)
-							local h = math.max(8, botS.Y - topS.Y)
-							local w = math.max(6, h * 0.55)
-							local cx = (topS.X + botS.X) * 0.5
-							local topY = topS.Y
-							local col = (pl == lockedPlayer) and COLORS.red or COLORS.accent
+	for pl, snap in pairs(snapshot) do
+		local char = snap.char
+		local hum = snap.hum
+		local rootPart = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
+		if rootPart and rootPart:IsA("BasePart") then
+			local dist3d = (rootPart.Position - camPos).Magnitude
+			if dist3d <= config.maxDistance then
+				local topWorld = rootPart.Position + Vector3.new(0, 2.7, 0)
+				local botWorld = rootPart.Position - Vector3.new(0, 3.1, 0)
+				local topS, topOn = cam:WorldToViewportPoint(topWorld)
+				local botS, botOn = cam:WorldToViewportPoint(botWorld)
+				if topS.Z > 0 and botS.Z > 0 and (topOn or botOn) then
+					seen[pl] = true
+					local entry = getOrCreateEspEntry(pl)
+					local h = math.max(8, botS.Y - topS.Y)
+					local w = math.max(6, h * 0.55)
+					local cx = (topS.X + botS.X) * 0.5
+					local topY = topS.Y
+					local col = (pl == lockedPlayer) and COLORS.red or COLORS.accent
+					local colChanged = entry.lastCol ~= col
+					if colChanged then entry.lastCol = col end
 
-							if config.espBoxes then
-								entry.box.Visible = true
-								entry.box.Position = UDim2.fromOffset(cx - w * 0.5, topY)
-								entry.box.Size = UDim2.fromOffset(w, h)
-								entry.boxStroke.Color = col
-							else
-								entry.box.Visible = false
-							end
+					if config.espBoxes then
+						entry.box.Visible = true
+						entry.box.Position = UDim2.fromOffset(cx - w * 0.5, topY)
+						entry.box.Size = UDim2.fromOffset(w, h)
+						if colChanged then entry.boxStroke.Color = col end
+					else
+						entry.box.Visible = false
+					end
 
-							if config.espNames then
-								entry.nameLbl.Visible = true
-								entry.nameLbl.Position = UDim2.fromOffset(cx, topY - 2)
-								entry.nameLbl.Text = string.format("%s [%dm]", pl.Name, math.floor(dist3d))
-								entry.nameLbl.TextColor3 = col
-							else
-								entry.nameLbl.Visible = false
-							end
-
-							if config.espHealth then
-								local maxHp = math.max(1, hum.MaxHealth)
-								local pct = math.clamp(hum.Health / maxHp, 0, 1)
-								entry.hpBg.Visible = true
-								entry.hpBg.Position = UDim2.fromOffset(cx - w * 0.5 - 6, topY)
-								entry.hpBg.Size = UDim2.fromOffset(3, h)
-								entry.hpFill.Size = UDim2.fromScale(1, pct)
-								entry.hpFill.BackgroundColor3 = Color3.fromRGB(
-									math.floor(255 * (1 - pct)),
-									math.floor(220 * pct),
-									70
-								)
-							else
-								entry.hpBg.Visible = false
-							end
-
-							if config.espTracers then
-								local targetPt = Vector2.new(cx, botS.Y)
-								local diff = targetPt - tracerOrigin
-								local len = diff.Magnitude
-								if len > 1 then
-									local mid = (tracerOrigin + targetPt) * 0.5
-									entry.tracer.Visible = true
-									entry.tracer.Position = UDim2.fromOffset(mid.X, mid.Y)
-									entry.tracer.Size = UDim2.fromOffset(len, 1.5)
-									entry.tracer.Rotation = math.deg(math.atan2(diff.Y, diff.X))
-									entry.tracer.BackgroundColor3 = col
-								else
-									entry.tracer.Visible = false
-								end
-							else
-								entry.tracer.Visible = false
-							end
+					if config.espNames then
+						entry.nameLbl.Visible = true
+						entry.nameLbl.Position = UDim2.fromOffset(cx, topY - 2)
+						local dInt = math.floor(dist3d)
+						if entry.lastDist ~= dInt then
+							entry.lastDist = dInt
+							entry.nameLbl.Text = string.format("%s [%dm]", pl.Name, dInt)
 						end
+						if colChanged then entry.nameLbl.TextColor3 = col end
+					else
+						entry.nameLbl.Visible = false
+					end
+
+					if config.espHealth then
+						local maxHp = math.max(1, hum.MaxHealth)
+						local pct = math.clamp(hum.Health / maxHp, 0, 1)
+						local pctStep = math.floor(pct * 100 + 0.5)
+						entry.hpBg.Visible = true
+						entry.hpBg.Position = UDim2.fromOffset(cx - w * 0.5 - 6, topY)
+						entry.hpBg.Size = UDim2.fromOffset(3, h)
+						if entry.lastHpStep ~= pctStep then
+							entry.lastHpStep = pctStep
+							entry.hpFill.Size = UDim2.fromScale(1, pct)
+							entry.hpFill.BackgroundColor3 = Color3.fromRGB(
+								math.floor(255 * (1 - pct)),
+								math.floor(220 * pct),
+								70
+							)
+						end
+					else
+						entry.hpBg.Visible = false
+					end
+
+					if config.espTracers then
+						local targetPt = Vector2.new(cx, botS.Y)
+						local diff = targetPt - tracerOrigin
+						local len = diff.Magnitude
+						if len > 1 then
+							local mid = (tracerOrigin + targetPt) * 0.5
+							entry.tracer.Visible = true
+							entry.tracer.Position = UDim2.fromOffset(mid.X, mid.Y)
+							entry.tracer.Size = UDim2.fromOffset(len, 1.5)
+							entry.tracer.Rotation = math.deg(math.atan2(diff.Y, diff.X))
+							if colChanged then entry.tracer.BackgroundColor3 = col end
+						else
+							entry.tracer.Visible = false
+						end
+					else
+						entry.tracer.Visible = false
 					end
 				end
 			end
@@ -1419,15 +1484,16 @@ local function onRender()
 	local dt = math.clamp(now - lastFrame, 0, 0.05)
 	lastFrame = now
 
+	local localChar = getCharacter(player)
+	local anyVisual = config.playerXRay or config.espBoxes or config.espNames or config.espHealth or config.espTracers
+	local snapshot = (config.enabled or anyVisual) and buildPlayerSnapshot(localChar) or frameSnapshot
+
 	local targetPlayer, targetChar, targetPos, targetDist, targetPart = nil, nil, nil, nil, nil
 
 	if config.enabled then
-		targetPlayer, targetChar, targetPos, targetDist, targetPart = findBestTarget(cam, now, dt)
-		if targetPos and targetPlayer and targetPlayer.Parent and targetChar and targetChar.Parent and targetPart and targetPart.Parent then
-			local hum = targetChar:FindFirstChildOfClass("Humanoid")
-			if hum and hum.Health > 0 and (not config.teamCheck or not isSameTeam(player, targetPlayer)) then
-				applyAim(cam, targetPos, dt, targetDist)
-			end
+		targetPlayer, targetChar, targetPos, targetDist, targetPart = findBestTarget(cam, now, dt, localChar, snapshot)
+		if targetPos and targetPlayer and targetChar and targetPart and targetPart.Parent then
+			applyAim(cam, targetPos, dt, targetDist)
 		elseif state.lastAimLook then
 			-- Smooth release blend so losing lock doesn't teleport the camera back
 			local camLook = cam.CFrame.LookVector
@@ -1455,10 +1521,10 @@ local function onRender()
 
 	if now - lastXRaySync >= 0.15 then
 		lastXRaySync = now
-		syncPlayerXRay(targetPlayer)
+		syncPlayerXRay(targetPlayer, snapshot)
 	end
 
-	updateESP(cam, targetPlayer)
+	updateESP(cam, targetPlayer, snapshot)
 
 	local mode
 	if not config.enabled then
@@ -1530,14 +1596,21 @@ function state.destroy()
 	state.target = nil
 	state.targetPlayer = nil
 	state.targetDist = nil
+	sliderDrag.activeTrack = nil
+	sliderDrag.activeInput = nil
 	table.clear(smoothedVelCache)
 	table.clear(lastPosCache)
+	table.clear(aimFrameCache)
 	table.clear(losCache)
 	pcall(function()
 		RunService:UnbindFromRenderStep("__InfiniteyAimCircle")
 	end)
 	clearPlayerXRay()
 	clearESP()
+	if vpConn then
+		pcall(function() vpConn:Disconnect() end)
+		vpConn = nil
+	end
 	for _, c in ipairs(state.conns) do
 		pcall(function() c:Disconnect() end)
 	end
