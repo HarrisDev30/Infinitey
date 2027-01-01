@@ -232,6 +232,52 @@ toolsList.Parent = toolsPage
 local toolsLayout = Instance.new("UIListLayout", toolsList)
 toolsLayout.Padding = UDim.new(0, 4)
 
+-- Page 1b: Scripts (Agent-made / custom scripts from scripts.json + infinitey_scripts/)
+local scriptsPage = Instance.new("Frame")
+scriptsPage.Size = UDim2.fromScale(1, 1)
+scriptsPage.BackgroundTransparency = 1
+scriptsPage.Visible = false
+scriptsPage.Parent = contentArea
+
+local scriptsHeader = Instance.new("Frame")
+scriptsHeader.Size = UDim2.new(1, 0, 0, 24)
+scriptsHeader.BackgroundTransparency = 1
+scriptsHeader.Parent = scriptsPage
+
+local scriptsInfoLbl = Instance.new("TextLabel")
+scriptsInfoLbl.Size = UDim2.new(1, -66, 1, 0)
+scriptsInfoLbl.BackgroundTransparency = 1
+scriptsInfoLbl.Font = Enum.Font.Gotham
+scriptsInfoLbl.Text = "Agent & Custom Scripts"
+scriptsInfoLbl.TextColor3 = Color3.fromRGB(160, 170, 188)
+scriptsInfoLbl.TextSize = 11
+scriptsInfoLbl.TextXAlignment = Enum.TextXAlignment.Left
+scriptsInfoLbl.Parent = scriptsHeader
+
+local refreshScriptsBtn = Instance.new("TextButton")
+refreshScriptsBtn.Size = UDim2.new(0, 60, 0, 22)
+refreshScriptsBtn.Position = UDim2.new(1, -60, 0, 1)
+refreshScriptsBtn.BackgroundColor3 = Color3.fromRGB(46, 52, 66)
+refreshScriptsBtn.Font = Enum.Font.GothamMedium
+refreshScriptsBtn.Text = "Refresh"
+refreshScriptsBtn.TextColor3 = Color3.fromRGB(230, 235, 245)
+refreshScriptsBtn.TextSize = 11
+refreshScriptsBtn.Parent = scriptsHeader
+Instance.new("UICorner", refreshScriptsBtn).CornerRadius = UDim.new(0, 5)
+
+local scriptsList = Instance.new("ScrollingFrame")
+scriptsList.Size = UDim2.new(1, 0, 1, -28)
+scriptsList.Position = UDim2.new(0, 0, 0, 28)
+scriptsList.BackgroundTransparency = 1
+scriptsList.ScrollBarThickness = 3
+scriptsList.ScrollBarImageColor3 = Color3.fromRGB(80, 90, 110)
+scriptsList.CanvasSize = UDim2.new(0, 0, 0, 0)
+scriptsList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+scriptsList.Parent = scriptsPage
+
+local scriptsLayout = Instance.new("UIListLayout", scriptsList)
+scriptsLayout.Padding = UDim.new(0, 4)
+
 -- Page 2: Built-in Logs
 local logsPage = Instance.new("Frame")
 logsPage.Size = UDim2.fromScale(1, 1)
@@ -392,7 +438,7 @@ clearLogsBtn.MouseButton1Click:Connect(function()
 end)
 
 -- Tab Switching
-local pages = { Tools = toolsPage, Logs = logsPage, MCP = mcpPage }
+local pages = { Tools = toolsPage, Scripts = scriptsPage, Logs = logsPage, MCP = mcpPage }
 local tabButtons = {}
 
 local function selectTab(name)
@@ -404,9 +450,9 @@ local function selectTab(name)
 	end
 end
 
-for _, name in ipairs({ "Tools", "Logs", "MCP" }) do
+for _, name in ipairs({ "Tools", "Scripts", "Logs", "MCP" }) do
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(0.333, -4, 1, 0)
+	btn.Size = UDim2.new(0.25, -5, 1, 0)
 	btn.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
 	btn.Font = Enum.Font.GothamBold
 	btn.Text = name
@@ -501,6 +547,103 @@ searchBox:GetPropertyChangedSignal("Text"):Connect(function()
 		entry.row.Visible = (q == "") or (string.find(entry.name, q, 1, true) ~= nil)
 	end
 end)
+
+-- Scripts Tab Loader (scripts.json + local infinitey_scripts/)
+local function createScriptRow(entry)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -4, 0, 30)
+	row.BackgroundColor3 = Color3.fromRGB(30, 34, 43)
+	row.BorderSizePixel = 0
+	row.Parent = scriptsList
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
+
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.Size = UDim2.new(1, -64, 1, 0)
+	nameLbl.Position = UDim2.new(0, 8, 0, 0)
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.Font = Enum.Font.GothamMedium
+	nameLbl.Text = entry.name
+	nameLbl.TextColor3 = Color3.fromRGB(235, 240, 248)
+	nameLbl.TextSize = 12
+	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
+	nameLbl.TextXAlignment = Enum.TextXAlignment.Left
+	nameLbl.Parent = row
+
+	local runBtn = Instance.new("TextButton")
+	runBtn.Size = UDim2.new(0, 52, 0, 22)
+	runBtn.Position = UDim2.new(1, -56, 0.5, -11)
+	runBtn.BackgroundColor3 = Color3.fromRGB(56, 107, 212)
+	runBtn.Font = Enum.Font.GothamBold
+	runBtn.Text = "Run"
+	runBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	runBtn.TextSize = 11
+	runBtn.Parent = row
+	Instance.new("UICorner", runBtn).CornerRadius = UDim.new(0, 5)
+
+	runBtn.MouseButton1Click:Connect(function()
+		runTool(entry, runBtn, "Run")
+	end)
+end
+
+local function refreshScriptsTab()
+	for _, child in ipairs(scriptsList:GetChildren()) do
+		if child:IsA("Frame") or child:IsA("TextLabel") then
+			child:Destroy()
+		end
+	end
+
+	local count = 0
+	local okSrc, rawJson = pcall(loadScriptSource, "scripts.json")
+	if okSrc and type(rawJson) == "string" and rawJson ~= "" then
+		local okDec, manifest = pcall(function() return HttpService:JSONDecode(rawJson) end)
+		if okDec and type(manifest) == "table" then
+			for _, item in ipairs(manifest) do
+				if type(item) == "table" and item.name and item.path then
+					createScriptRow({
+						name = tostring(item.name),
+						path = tostring(item.path),
+						invokeReturn = item.invokeReturn == true,
+					})
+					count += 1
+				end
+			end
+		end
+	end
+
+	if type(listfiles) == "function" and type(isfolder) == "function" then
+		local okDir, hasDir = pcall(isfolder, "infinitey_scripts")
+		if okDir and hasDir then
+			local okList, files = pcall(listfiles, "infinitey_scripts")
+			if okList and type(files) == "table" then
+				for _, filePath in ipairs(files) do
+					local norm = string.gsub(tostring(filePath), "\\", "/")
+					local fileName = string.match(norm, "([^/]+)$") or norm
+					if string.match(fileName, "%.luau?$") then
+						createScriptRow({
+							name = "[Local] " .. fileName,
+							path = "infinitey_scripts/" .. fileName,
+						})
+						count += 1
+					end
+				end
+			end
+		end
+	end
+
+	if count == 0 then
+		local emptyLbl = Instance.new("TextLabel")
+		emptyLbl.Size = UDim2.new(1, 0, 0, 28)
+		emptyLbl.BackgroundTransparency = 1
+		emptyLbl.Font = Enum.Font.Gotham
+		emptyLbl.Text = "No scripts found in scripts.json or infinitey_scripts/."
+		emptyLbl.TextColor3 = Color3.fromRGB(150, 160, 178)
+		emptyLbl.TextSize = 11
+		emptyLbl.Parent = scriptsList
+	end
+end
+
+refreshScriptsBtn.MouseButton1Click:Connect(refreshScriptsTab)
+task.spawn(refreshScriptsTab)
 
 local function connectMcpFromInputs()
 	local h = hostInput.Text ~= "" and hostInput.Text or "127.0.0.1"

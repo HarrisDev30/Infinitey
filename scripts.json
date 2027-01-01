@@ -1,0 +1,12 @@
+[
+  {
+    "name": "Aim Circle",
+    "path": "aimcircle.lua",
+    "desc": "Adjustable FOV circle + smooth aimbot with mobile UI"
+  },
+  {
+    "name": "Mobile Fly",
+    "path": "fly.lua",
+    "desc": "Mobile-friendly fly + touch joystick UI"
+  }
+]
