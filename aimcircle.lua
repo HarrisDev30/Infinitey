@@ -39,7 +39,10 @@ local DEFAULTS = {
 	snapMode = true,     -- instant hard-snap onto target
 	stickyTarget = true, -- keep locked target until dead/out of range
 	fovRadius = 120,     -- pixels
-	aimSpeed = 65,       -- 1..100 (% per 60fps frame blend when snapMode is OFF)
+	aimSpeed = 35,       -- 1..100 (smooth tracking speed when snapMode is OFF)
+	deadzone = 3,        -- px (stop micro-correcting when already on target)
+	lockGraceTime = 0.25,-- seconds to hold target during quick strafes/flicks
+	prediction = 0,      -- 0..100% velocity lead
 	maxDistance = 500,   -- studs
 	aimPart = "Head",    -- "Head" | "Body"
 	teamCheck = true,
@@ -60,6 +63,12 @@ local FEATURES = {
 	{ key = "fovRadius", label = "FOV Radius", kind = "slider", min = 20, max = 360, step = 1,
 		format = function(v) return tostring(math.round(v)) .. " px" end },
 	{ key = "aimSpeed", label = "Aim Speed", kind = "slider", min = 1, max = 100, step = 1,
+		format = function(v) return tostring(math.round(v)) .. "%" end },
+	{ key = "deadzone", label = "Deadzone", kind = "slider", min = 0, max = 15, step = 1,
+		format = function(v) return tostring(math.round(v)) .. " px" end },
+	{ key = "lockGraceTime", label = "Lock Grace", kind = "slider", min = 0, max = 0.6, step = 0.05,
+		format = function(v) return string.format("%.2fs", v) end },
+	{ key = "prediction", label = "Prediction", kind = "slider", min = 0, max = 100, step = 5,
 		format = function(v) return tostring(math.round(v)) .. "%" end },
 	{ key = "maxDistance", label = "Max Distance", kind = "slider", min = 50, max = 1000, step = 10,
 		format = function(v) return tostring(math.round(v)) .. " studs" end },
@@ -684,20 +693,26 @@ do
 	r2.LayoutOrder = 2
 	local r3 = makeSliderRow(page, "aimSpeed")
 	r3.LayoutOrder = 3
-	local r4 = makeSegmentedRow(page, "aimPart")
+	local r4 = makeSliderRow(page, "deadzone")
 	r4.LayoutOrder = 4
+	local r5 = makeSegmentedRow(page, "aimPart")
+	r5.LayoutOrder = 5
 end
 
 do
 	local page = pages["Target"]
 	local r1 = makeSwitchRow(page, "stickyTarget", "Stay locked onto current target", 44)
 	r1.LayoutOrder = 1
-	local r2 = makeSliderRow(page, "maxDistance")
+	local r2 = makeSliderRow(page, "lockGraceTime")
 	r2.LayoutOrder = 2
-	local r3 = makeSwitchRow(page, "teamCheck", "Ignore teammates", 44)
+	local r3 = makeSliderRow(page, "prediction")
 	r3.LayoutOrder = 3
-	local r4 = makeSwitchRow(page, "wallCheck", "Require line of sight", 44)
+	local r4 = makeSliderRow(page, "maxDistance")
 	r4.LayoutOrder = 4
+	local r5 = makeSwitchRow(page, "teamCheck", "Ignore teammates", 44)
+	r5.LayoutOrder = 5
+	local r6 = makeSwitchRow(page, "wallCheck", "Require line of sight", 44)
+	r6.LayoutOrder = 6
 end
 
 do
@@ -938,7 +953,14 @@ local function getAimPosition(character)
 		part = findFirstPart(character, HEAD_NAMES) or findFirstPart(character, BODY_NAMES)
 	end
 	if not part then return nil end
-	return part.Position, part
+	local pos = part.Position
+	if config.prediction > 0 then
+		local vel = part.AssemblyLinearVelocity
+		if vel and vel.Magnitude > 0.1 then
+			pos = pos + vel * (config.prediction / 100) * 0.15
+		end
+	end
+	return pos, part
 end
 
 local function getCharacter(pl)
@@ -992,7 +1014,7 @@ local function evaluatePlayer(pl, cam, camPos, center, localChar, radiusLimit)
 	return char, aimPos, dist2d
 end
 
-local function findBestTarget(cam)
+local function findBestTarget(cam, now)
 	local vp = cam.ViewportSize
 	local center = vp * 0.5
 	local camPos = cam.CFrame.Position
@@ -1003,7 +1025,26 @@ local function findBestTarget(cam)
 		local stickyRadius = config.fovRadius * 1.35
 		local sChar, sPos, sDist = evaluatePlayer(state.targetPlayer, cam, camPos, center, localChar, stickyRadius)
 		if sChar then
+			state.lastLockAt = now
 			return state.targetPlayer, sChar, sPos, sDist
+		end
+		-- Anti-snapback grace window: hold lock briefly if target slips out during a quick strafe
+		if config.lockGraceTime > 0 and (now - (state.lastLockAt or 0)) <= config.lockGraceTime then
+			local pl = state.targetPlayer
+			if pl.Parent and pl ~= player then
+				local char = getCharacter(pl)
+				local hum = char and char:FindFirstChildOfClass("Humanoid")
+				if char and char ~= localChar and hum and hum.Health > 0 and (not config.teamCheck or not isSameTeam(player, pl)) then
+					local aimPos = getAimPosition(char)
+					if aimPos and (aimPos - camPos).Magnitude <= config.maxDistance then
+						local sp = cam:WorldToViewportPoint(aimPos)
+						if sp.Z > 0 then
+							local dist2d = (Vector2.new(sp.X, sp.Y) - center).Magnitude
+							return pl, char, aimPos, dist2d
+						end
+					end
+				end
+			end
 		end
 	end
 
@@ -1015,28 +1056,35 @@ local function findBestTarget(cam)
 		end
 	end
 
+	if bestPlayer then
+		state.lastLockAt = now
+	end
 	return bestPlayer, bestChar, bestPos, bestDist
 end
 
-local function applyAim(cam, targetPos, dt)
+local function applyAim(cam, targetPos, dt, dist2d)
 	local origin = cam.CFrame.Position
 	local toTarget = targetPos - origin
 	if toTarget.Magnitude < 0.01 then return end
 	local desired = toTarget.Unit
+	local current = state.lastAimLook or cam.CFrame.LookVector
 	local newLook
 	if config.snapMode then
 		newLook = desired
+	elseif dist2d and config.deadzone > 0 and dist2d <= config.deadzone then
+		newLook = current
 	else
-		local current = cam.CFrame.LookVector
+		-- Exponential ease-out smoothing accumulated across frames via state.lastAimLook
 		local speed = math.clamp(config.aimSpeed / 100, 0.01, 1)
-		local alpha = 1 - (1 - speed) ^ (dt * 60)
-		newLook = current:Lerp(desired, alpha)
+		local alpha = 1 - math.exp(-speed * 18 * dt)
+		newLook = current:Lerp(desired, math.clamp(alpha, 0, 1))
 		if newLook.Magnitude < 1e-4 then
 			newLook = desired
 		else
 			newLook = newLook.Unit
 		end
 	end
+	state.lastAimLook = newLook
 	if math.abs(newLook.Y) > 0.999 then
 		cam.CFrame = CFrame.lookAt(origin, origin + newLook, Vector3.zAxis)
 	else
@@ -1310,10 +1358,28 @@ local function onRender()
 	local targetPlayer, targetChar, targetPos, targetDist = nil, nil, nil, nil
 
 	if config.enabled then
-		targetPlayer, targetChar, targetPos, targetDist = findBestTarget(cam)
+		targetPlayer, targetChar, targetPos, targetDist = findBestTarget(cam, now)
 		if targetPos then
-			applyAim(cam, targetPos, dt)
+			applyAim(cam, targetPos, dt, targetDist)
+		elseif state.lastAimLook then
+			-- Smooth release blend so losing lock doesn't teleport the camera back
+			local camLook = cam.CFrame.LookVector
+			local blended = state.lastAimLook:Lerp(camLook, math.clamp(1 - math.exp(-14 * dt), 0, 1))
+			if blended:Dot(camLook) > 0.9998 or blended.Magnitude < 1e-4 then
+				state.lastAimLook = nil
+			else
+				blended = blended.Unit
+				state.lastAimLook = blended
+				local origin = cam.CFrame.Position
+				if math.abs(blended.Y) > 0.999 then
+					cam.CFrame = CFrame.lookAt(origin, origin + blended, Vector3.zAxis)
+				else
+					cam.CFrame = CFrame.lookAt(origin, origin + blended, Vector3.yAxis)
+				end
+			end
 		end
+	else
+		state.lastAimLook = nil
 	end
 
 	state.target = targetChar
