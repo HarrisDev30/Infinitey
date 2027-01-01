@@ -46,6 +46,10 @@ local DEFAULTS = {
 	wallCheck = false,
 	showCircle = true,
 	playerXRay = false,
+	espBoxes = false,
+	espNames = false,
+	espHealth = false,
+	espTracers = false,
 }
 
 local FEATURES = {
@@ -68,6 +72,14 @@ local FEATURES = {
 	{ key = "showCircle", label = "FOV Circle", kind = "toggle",
 		format = function(v) return v and "ON" or "OFF" end },
 	{ key = "playerXRay", label = "Player X-Ray", kind = "toggle",
+		format = function(v) return v and "ON" or "OFF" end },
+	{ key = "espBoxes", label = "ESP Boxes", kind = "toggle",
+		format = function(v) return v and "ON" or "OFF" end },
+	{ key = "espNames", label = "ESP Names", kind = "toggle",
+		format = function(v) return v and "ON" or "OFF" end },
+	{ key = "espHealth", label = "ESP Health", kind = "toggle",
+		format = function(v) return v and "ON" or "OFF" end },
+	{ key = "espTracers", label = "ESP Tracers", kind = "toggle",
 		format = function(v) return v and "ON" or "OFF" end },
 }
 
@@ -696,10 +708,18 @@ do
 	r2.LayoutOrder = 2
 	local r3 = makeSwitchRow(page, "playerXRay", "Highlight players through walls", 44)
 	r3.LayoutOrder = 3
+	local r4 = makeSwitchRow(page, "espBoxes", "2D bounding box through walls", 44)
+	r4.LayoutOrder = 4
+	local r5 = makeSwitchRow(page, "espNames", "Show name and distance", 44)
+	r5.LayoutOrder = 5
+	local r6 = makeSwitchRow(page, "espHealth", "Show health bar beside box", 44)
+	r6.LayoutOrder = 6
+	local r7 = makeSwitchRow(page, "espTracers", "Line from bottom to enemy", 44)
+	r7.LayoutOrder = 7
 
 	local legend = makeCard(page, 34)
 	legend.Name = "Legend"
-	legend.LayoutOrder = 4
+	legend.LayoutOrder = 8
 	local legendLayout = Instance.new("UIListLayout")
 	legendLayout.FillDirection = Enum.FillDirection.Horizontal
 	legendLayout.VerticalAlignment = Enum.VerticalAlignment.Center
@@ -1083,6 +1103,199 @@ local function syncPlayerXRay(lockedPlayer)
 	end
 end
 
+-- ---------- 2D Wallhack ESP (Box / Name / Health / Tracer) ----------
+local espFolder = Instance.new("Folder")
+espFolder.Name = "InfiniteyESP"
+espFolder.Parent = gui
+local espEntries = {}
+
+local function removeEspEntry(pl)
+	local entry = espEntries[pl]
+	if not entry then return end
+	if entry.root and entry.root.Parent then
+		pcall(function() entry.root:Destroy() end)
+	end
+	espEntries[pl] = nil
+end
+
+local function clearESP()
+	for pl in pairs(espEntries) do
+		removeEspEntry(pl)
+	end
+end
+
+local function getOrCreateEspEntry(pl)
+	local entry = espEntries[pl]
+	if entry and entry.root and entry.root.Parent then
+		return entry
+	end
+	local root = Instance.new("Folder")
+	root.Name = "ESP_" .. tostring(pl.UserId)
+	root.Parent = espFolder
+
+	local box = Instance.new("Frame")
+	box.BackgroundTransparency = 1
+	box.BorderSizePixel = 0
+	box.ZIndex = 1
+	box.Visible = false
+	box.Parent = root
+	local boxStroke = stroke(box, COLORS.accent, 0.1, 1.5)
+
+	local nameLbl = Instance.new("TextLabel")
+	nameLbl.BackgroundTransparency = 1
+	nameLbl.Font = Enum.Font.GothamBold
+	nameLbl.TextSize = 11
+	nameLbl.TextColor3 = Color3.fromRGB(245, 248, 255)
+	nameLbl.TextStrokeTransparency = 0.4
+	nameLbl.TextXAlignment = Enum.TextXAlignment.Center
+	nameLbl.Size = UDim2.fromOffset(180, 16)
+	nameLbl.AnchorPoint = Vector2.new(0.5, 1)
+	nameLbl.ZIndex = 1
+	nameLbl.Visible = false
+	nameLbl.Parent = root
+
+	local hpBg = Instance.new("Frame")
+	hpBg.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+	hpBg.BackgroundTransparency = 0.25
+	hpBg.BorderSizePixel = 0
+	hpBg.ZIndex = 1
+	hpBg.Visible = false
+	hpBg.Parent = root
+
+	local hpFill = Instance.new("Frame")
+	hpFill.AnchorPoint = Vector2.new(0, 1)
+	hpFill.Position = UDim2.fromScale(0, 1)
+	hpFill.Size = UDim2.fromScale(1, 1)
+	hpFill.BackgroundColor3 = COLORS.green
+	hpFill.BorderSizePixel = 0
+	hpFill.ZIndex = 1
+	hpFill.Parent = hpBg
+
+	local tracer = Instance.new("Frame")
+	tracer.AnchorPoint = Vector2.new(0.5, 0.5)
+	tracer.BackgroundColor3 = COLORS.accent
+	tracer.BackgroundTransparency = 0.25
+	tracer.BorderSizePixel = 0
+	tracer.ZIndex = 1
+	tracer.Visible = false
+	tracer.Parent = root
+
+	entry = {
+		root = root,
+		box = box,
+		boxStroke = boxStroke,
+		nameLbl = nameLbl,
+		hpBg = hpBg,
+		hpFill = hpFill,
+		tracer = tracer,
+	}
+	espEntries[pl] = entry
+	return entry
+end
+
+local function updateESP(cam, lockedPlayer)
+	local anyOn = config.espBoxes or config.espNames or config.espHealth or config.espTracers
+	if not anyOn then
+		if next(espEntries) ~= nil then
+			clearESP()
+		end
+		return
+	end
+
+	local vp = cam.ViewportSize
+	local camPos = cam.CFrame.Position
+	local tracerOrigin = Vector2.new(vp.X * 0.5, vp.Y - 4)
+	local localChar = getCharacter(player)
+	local seen = {}
+
+	for _, pl in ipairs(Players:GetPlayers()) do
+		if pl ~= player and pl.Parent then
+			local char = getCharacter(pl)
+			local hum = char and char:FindFirstChildOfClass("Humanoid")
+			local skipTeam = config.teamCheck and isSameTeam(player, pl)
+			if char and char ~= localChar and hum and hum.Health > 0 and not skipTeam then
+				local rootPart = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Head")
+				if rootPart and rootPart:IsA("BasePart") then
+					local dist3d = (rootPart.Position - camPos).Magnitude
+					if dist3d <= config.maxDistance then
+						local topWorld = rootPart.Position + Vector3.new(0, 2.7, 0)
+						local botWorld = rootPart.Position - Vector3.new(0, 3.1, 0)
+						local topS, topOn = cam:WorldToViewportPoint(topWorld)
+						local botS, botOn = cam:WorldToViewportPoint(botWorld)
+						if topS.Z > 0 and botS.Z > 0 and (topOn or botOn) then
+							seen[pl] = true
+							local entry = getOrCreateEspEntry(pl)
+							local h = math.max(8, botS.Y - topS.Y)
+							local w = math.max(6, h * 0.55)
+							local cx = (topS.X + botS.X) * 0.5
+							local topY = topS.Y
+							local col = (pl == lockedPlayer) and COLORS.red or COLORS.accent
+
+							if config.espBoxes then
+								entry.box.Visible = true
+								entry.box.Position = UDim2.fromOffset(cx - w * 0.5, topY)
+								entry.box.Size = UDim2.fromOffset(w, h)
+								entry.boxStroke.Color = col
+							else
+								entry.box.Visible = false
+							end
+
+							if config.espNames then
+								entry.nameLbl.Visible = true
+								entry.nameLbl.Position = UDim2.fromOffset(cx, topY - 2)
+								entry.nameLbl.Text = string.format("%s [%dm]", pl.Name, math.floor(dist3d))
+								entry.nameLbl.TextColor3 = col
+							else
+								entry.nameLbl.Visible = false
+							end
+
+							if config.espHealth then
+								local maxHp = math.max(1, hum.MaxHealth)
+								local pct = math.clamp(hum.Health / maxHp, 0, 1)
+								entry.hpBg.Visible = true
+								entry.hpBg.Position = UDim2.fromOffset(cx - w * 0.5 - 6, topY)
+								entry.hpBg.Size = UDim2.fromOffset(3, h)
+								entry.hpFill.Size = UDim2.fromScale(1, pct)
+								entry.hpFill.BackgroundColor3 = Color3.fromRGB(
+									math.floor(255 * (1 - pct)),
+									math.floor(220 * pct),
+									70
+								)
+							else
+								entry.hpBg.Visible = false
+							end
+
+							if config.espTracers then
+								local targetPt = Vector2.new(cx, botS.Y)
+								local diff = targetPt - tracerOrigin
+								local len = diff.Magnitude
+								if len > 1 then
+									local mid = (tracerOrigin + targetPt) * 0.5
+									entry.tracer.Visible = true
+									entry.tracer.Position = UDim2.fromOffset(mid.X, mid.Y)
+									entry.tracer.Size = UDim2.fromOffset(len, 1.5)
+									entry.tracer.Rotation = math.deg(math.atan2(diff.Y, diff.X))
+									entry.tracer.BackgroundColor3 = col
+								else
+									entry.tracer.Visible = false
+								end
+							else
+								entry.tracer.Visible = false
+							end
+						end
+					end
+				end
+			end
+		end
+	end
+
+	for pl in pairs(espEntries) do
+		if not seen[pl] then
+			removeEspEntry(pl)
+		end
+	end
+end
+
 local lastFrame = os.clock()
 
 local function onRender()
@@ -1111,6 +1324,8 @@ local function onRender()
 		lastXRaySync = now
 		syncPlayerXRay(targetPlayer)
 	end
+
+	updateESP(cam, targetPlayer)
 
 	local mode
 	if not config.enabled then
@@ -1182,6 +1397,7 @@ function state.destroy()
 		RunService:UnbindFromRenderStep("__InfiniteyAimCircle")
 	end)
 	clearPlayerXRay()
+	clearESP()
 	for _, c in ipairs(state.conns) do
 		pcall(function() c:Disconnect() end)
 	end
