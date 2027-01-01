@@ -1,17 +1,18 @@
--- aimcircle.lua — Adjustable FOV circle + aimbot + mobile-friendly UI
+-- aimcircle.lua — Adjustable FOV circle + aimbot with a dedicated mobile UI
 --
 -- Features:
---   * FOV circle centered on screen, adjustable radius (slider)
+--   * FOV circle centered on screen, adjustable radius
 --   * Aimbot locks camera at nearest target inside the circle (smooth, adjustable speed)
---   * UI: floating AIM toggle, CFG panel with sliders/toggles, draggable on touch
+--   * Dedicated mobile menu: tabbed (Aimbot / Target / Visuals), large touch controls
+--   * Floating AIM toggle and MENU pills, both draggable on touch
 --   * Config persists to aimcircle_config.json
 --
 -- Future improvements:
---   * Add a new control by appending an entry to FEATURES (the panel builds itself).
+--   * Add a new control by appending an entry to FEATURES and placing its row with a
+--     page builder (makeSliderRow / makeSwitchRow / makeSegmentedRow).
 --   * Read/write settings at runtime through env.__infinitey_aimcircle.config
 --     or env.__infinitey_aimcircle.setConfig(key, value).
---   * Aimbot reads all tunables from `config`, so new behavior can be added in
---     findBestTarget() / applyAim() without touching the UI code.
+--   * open/close the menu from other scripts with env.__infinitey_aimcircle.openMenu(true).
 
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
@@ -23,7 +24,7 @@ local player = Players.LocalPlayer
 local env = (typeof(getgenv) == "function" and getgenv()) or _G
 local STATE_KEY = "__infinitey_aimcircle"
 local CONFIG_FILE = "aimcircle_config.json"
-local VERSION = "aimcircle v1"
+local VERSION = "aimcircle v2"
 
 -- ---------- replace a previous instance (hot-swap safe) ----------
 local prev = env[STATE_KEY]
@@ -51,13 +52,13 @@ local FEATURES = {
 		format = function(v) return tostring(math.round(v)) .. "%" end },
 	{ key = "maxDistance", label = "Max Distance", kind = "slider", min = 50, max = 1000, step = 10,
 		format = function(v) return tostring(math.round(v)) .. " studs" end },
-	{ key = "aimPart", label = "Aim Part", kind = "cycle", values = { "Head", "Body" },
+	{ key = "aimPart", label = "Target Bone", kind = "cycle", values = { "Head", "Body" },
 		format = function(v) return string.upper(tostring(v)) end },
 	{ key = "teamCheck", label = "Team Check", kind = "toggle",
 		format = function(v) return v and "ON" or "OFF" end },
 	{ key = "wallCheck", label = "Wall Check", kind = "toggle",
 		format = function(v) return v and "ON" or "OFF" end },
-	{ key = "showCircle", label = "Show Circle", kind = "toggle",
+	{ key = "showCircle", label = "FOV Circle", kind = "toggle",
 		format = function(v) return v and "ON" or "OFF" end },
 }
 
@@ -65,6 +66,8 @@ local featureByKey = {}
 for _, f in ipairs(FEATURES) do
 	featureByKey[f.key] = f
 end
+featureByKey.enabled = { key = "enabled", label = "Aimbot", kind = "toggle",
+	format = function(v) return v and "ON" or "OFF" end }
 
 local function sanitizeValue(def, value)
 	if def.kind == "slider" then
@@ -109,6 +112,14 @@ local function loadConfig()
 end
 
 local config = loadConfig()
+-- Preserve the previous instance's live settings across a hot-swap.
+if type(prev) == "table" and type(prev.config) == "table" then
+	for key, def in pairs(featureByKey) do
+		local v = sanitizeValue(def, prev.config[key])
+		if v ~= nil then config[key] = v end
+	end
+	config.enabled = prev.config.enabled == true
+end
 if wasEnabled then config.enabled = true end
 
 local saveScheduled = false
@@ -128,7 +139,7 @@ local function scheduleSave()
 	end)
 end
 
--- ---------- helpers ----------
+-- ---------- shared state + helpers ----------
 local state = {
 	version = VERSION,
 	alive = true,
@@ -140,6 +151,8 @@ local state = {
 	lastStatus = nil,
 	lastStatusAt = 0,
 	featureControls = {},
+	activeTab = "Aimbot",
+	menuOpen = false,
 	ui = {},
 }
 
@@ -195,7 +208,7 @@ local function makeLabel(parent, text, size, color, bold)
 	return lbl
 end
 
-local function makeButton(parent, text)
+local function makeTextButton(parent, text)
 	local btn = Instance.new("TextButton")
 	btn.AutoButtonColor = false
 	btn.BackgroundColor3 = Color3.fromRGB(46, 52, 66)
@@ -204,11 +217,48 @@ local function makeButton(parent, text)
 	btn.TextColor3 = Color3.fromRGB(240, 243, 250)
 	btn.Text = text or ""
 	btn.Parent = parent
-	corner(btn, 0.3)
 	return btn
 end
 
+local function makeCard(parent, height)
+	local card = Instance.new("Frame")
+	card.Size = UDim2.new(1, 0, 0, height)
+	card.BackgroundColor3 = Color3.fromRGB(28, 32, 41)
+	card.BorderSizePixel = 0
+	card.Parent = parent
+	corner(card, 0.16)
+	return card
+end
+
+local function styleToggleButton(btn, on)
+	btn.Text = on and "ON" or "OFF"
+	btn.BackgroundColor3 = on and Color3.fromRGB(38, 166, 91) or Color3.fromRGB(52, 57, 72)
+	btn.TextColor3 = Color3.fromRGB(245, 248, 255)
+end
+
+local function pointerPosition(input)
+	return Vector2.new(input.Position.X, input.Position.Y)
+end
+
+local function isPointerInput(input)
+	return input.UserInputType == Enum.UserInputType.Touch
+		or input.UserInputType == Enum.UserInputType.MouseButton1
+end
+
 -- ---------- build UI ----------
+local COLORS = {
+	bg = Color3.fromRGB(18, 20, 26),
+	header = Color3.fromRGB(24, 27, 35),
+	card = Color3.fromRGB(28, 32, 41),
+	text = Color3.fromRGB(235, 238, 245),
+	muted = Color3.fromRGB(148, 158, 176),
+	accent = Color3.fromRGB(86, 180, 255),
+	tabActive = Color3.fromRGB(56, 107, 212),
+	tabIdle = Color3.fromRGB(31, 35, 45),
+	green = Color3.fromRGB(56, 190, 120),
+	red = Color3.fromRGB(255, 88, 88),
+}
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "InfiniteyAimCircleUI"
 gui.ResetOnSpawn = false
@@ -217,7 +267,7 @@ gui.DisplayOrder = 999
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = getGuiParent()
 
--- FOV circle (centered on screen, always visible while showCircle is on)
+-- ---------- FOV circle ----------
 local circle = Instance.new("Frame")
 circle.Name = "FovCircle"
 circle.AnchorPoint = Vector2.new(0.5, 0.5)
@@ -229,147 +279,225 @@ circle.Active = false
 circle.ZIndex = 2
 circle.Parent = gui
 corner(circle, 1)
-local circleStroke = stroke(circle, Color3.fromRGB(200, 205, 215), 0.4, 2)
+local circleStroke = stroke(circle, Color3.fromRGB(200, 205, 215), 0.45, 2)
 
 local function applyCircle()
 	circle.Size = UDim2.fromOffset(config.fovRadius * 2, config.fovRadius * 2)
 	circle.Visible = config.showCircle
 end
 
--- Floating AIM toggle pill (draggable, tap to toggle)
-local aimBtn = makeButton(gui, "AIM")
+-- ---------- floating buttons ----------
+local aimBtn = makeTextButton(gui, "AIM OFF")
 aimBtn.Name = "AimToggle"
-aimBtn.Size = UDim2.fromOffset(72, 44)
+aimBtn.Size = UDim2.fromOffset(86, 44)
 aimBtn.Position = UDim2.fromOffset(12, 90)
-aimBtn.TextSize = 14
+aimBtn.TextSize = 12
 aimBtn.ZIndex = 20
 aimBtn.Active = true
 corner(aimBtn, 0.4)
-stroke(aimBtn, Color3.fromRGB(255, 255, 255), 0.75, 2)
+stroke(aimBtn, Color3.fromRGB(255, 255, 255), 0.78, 2)
 
--- Floating CFG pill (opens settings panel)
-local cfgBtn = makeButton(gui, "CFG")
-cfgBtn.Name = "ConfigToggle"
-cfgBtn.Size = UDim2.fromOffset(72, 30)
-cfgBtn.Position = UDim2.fromOffset(12, 138)
-cfgBtn.TextSize = 12
-cfgBtn.ZIndex = 20
-cfgBtn.Active = true
-corner(cfgBtn, 0.4)
-stroke(cfgBtn, Color3.fromRGB(255, 255, 255), 0.75, 2)
+local menuBtn = makeTextButton(gui, "MENU")
+menuBtn.Name = "MenuToggle"
+menuBtn.Size = UDim2.fromOffset(86, 34)
+menuBtn.Position = UDim2.fromOffset(12, 140)
+menuBtn.TextSize = 12
+menuBtn.ZIndex = 20
+menuBtn.Active = true
+corner(menuBtn, 0.4)
+stroke(menuBtn, Color3.fromRGB(255, 255, 255), 0.78, 2)
 
--- Settings panel
+-- ---------- dedicated mobile menu ----------
+local screenVp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
+local MENU_W = math.clamp(screenVp.X - 16, 280, 344)
+local MENU_H = math.clamp(screenVp.Y - 16, 250, 292)
+
 local panel = Instance.new("Frame")
-panel.Name = "SettingsPanel"
-panel.AnchorPoint = Vector2.new(0, 0.5)
-panel.Position = UDim2.new(0, 92, 0.5, 0)
-panel.Size = UDim2.fromOffset(252, 300)
-panel.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
-panel.BackgroundTransparency = 0.04
+panel.Name = "AimbotMenu"
+panel.AnchorPoint = Vector2.new(0.5, 0.5)
+panel.Position = UDim2.fromScale(0.5, 0.5)
+panel.Size = UDim2.fromOffset(MENU_W, MENU_H)
+panel.BackgroundColor3 = COLORS.bg
+panel.BackgroundTransparency = 0.03
 panel.BorderSizePixel = 0
 panel.Active = true
 panel.Visible = false
+panel.ClipsDescendants = true
 panel.ZIndex = 15
 panel.Parent = gui
-corner(panel, 0.06)
-stroke(panel, Color3.fromRGB(255, 255, 255), 0.82, 2)
+corner(panel, 0.07)
+stroke(panel, Color3.fromRGB(255, 255, 255), 0.84, 1.5)
 
+-- header
 local header = Instance.new("Frame")
 header.Name = "Header"
-header.Size = UDim2.new(1, 0, 0, 32)
-header.BackgroundColor3 = Color3.fromRGB(30, 33, 42)
+header.Size = UDim2.new(1, 0, 0, 36)
+header.BackgroundColor3 = COLORS.header
 header.BorderSizePixel = 0
 header.Active = true
 header.Parent = panel
-corner(header, 0.3)
 
-local title = makeLabel(header, "Aimbot", 13, Color3.fromRGB(238, 242, 250), true)
-title.Position = UDim2.fromOffset(10, 0)
-title.Size = UDim2.new(1, -96, 1, 0)
+local accentBar = Instance.new("Frame")
+accentBar.Size = UDim2.fromOffset(3, 18)
+accentBar.Position = UDim2.fromOffset(12, 9)
+accentBar.BackgroundColor3 = COLORS.green
+accentBar.BorderSizePixel = 0
+accentBar.Parent = header
+corner(accentBar, 1)
 
-local panelEnableBtn = makeButton(header, "OFF")
-panelEnableBtn.Size = UDim2.fromOffset(46, 24)
-panelEnableBtn.Position = UDim2.new(1, -74, 0.5, -12)
+local title = makeLabel(header, "AIMBOT", 14, COLORS.text, true)
+title.Position = UDim2.fromOffset(22, 0)
+title.Size = UDim2.new(1, -170, 1, 0)
 
-local closeBtn = makeButton(header, "X")
-closeBtn.Size = UDim2.fromOffset(26, 24)
-closeBtn.Position = UDim2.new(1, -26, 0.5, -12)
-closeBtn.TextSize = 11
+local masterBtn = makeTextButton(header, "OFF")
+masterBtn.Name = "MasterToggle"
+masterBtn.AnchorPoint = Vector2.new(1, 0.5)
+masterBtn.Position = UDim2.new(1, -78, 0.5, 0)
+masterBtn.Size = UDim2.fromOffset(56, 26)
+masterBtn.TextSize = 11
+corner(masterBtn, 1)
 
--- scrolling feature list
-local featureScroll = Instance.new("ScrollingFrame")
-featureScroll.Name = "Features"
-featureScroll.Position = UDim2.fromOffset(0, 32)
-featureScroll.Size = UDim2.new(1, 0, 1, -32 - 24)
-featureScroll.BackgroundTransparency = 1
-featureScroll.BorderSizePixel = 0
-featureScroll.ScrollBarThickness = 3
-featureScroll.ScrollBarImageColor3 = Color3.fromRGB(90, 100, 120)
-featureScroll.CanvasSize = UDim2.new(0, 0, 0, 0)
-featureScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
-featureScroll.ScrollBarImageTransparency = 0.3
-featureScroll.Parent = panel
+local closeBtn = makeTextButton(header, "X")
+closeBtn.Name = "Close"
+closeBtn.AnchorPoint = Vector2.new(1, 0.5)
+closeBtn.Position = UDim2.new(1, -8, 0.5, 0)
+closeBtn.Size = UDim2.fromOffset(28, 28)
+closeBtn.BackgroundColor3 = Color3.fromRGB(44, 48, 60)
+closeBtn.TextSize = 12
+corner(closeBtn, 0.35)
 
-local featureLayout = Instance.new("UIListLayout")
-featureLayout.Padding = UDim.new(0, 2)
-featureLayout.SortOrder = Enum.SortOrder.LayoutOrder
-featureLayout.Parent = featureScroll
+-- tabs
+local tabBar = Instance.new("Frame")
+tabBar.Name = "Tabs"
+tabBar.Position = UDim2.fromOffset(8, 42)
+tabBar.Size = UDim2.new(1, -16, 0, 28)
+tabBar.BackgroundTransparency = 1
+tabBar.Parent = panel
 
-local featurePad = Instance.new("UIPadding")
-featurePad.PaddingLeft = UDim.new(0, 10)
-featurePad.PaddingRight = UDim.new(0, 10)
-featurePad.PaddingTop = UDim.new(0, 4)
-featurePad.PaddingBottom = UDim.new(0, 4)
-featurePad.Parent = featureScroll
+local tabLayout = Instance.new("UIListLayout")
+tabLayout.FillDirection = Enum.FillDirection.Horizontal
+tabLayout.Padding = UDim.new(0, 4)
+tabLayout.Parent = tabBar
 
--- status footer
-local statusLbl = makeLabel(panel, "Status: OFF", 11, Color3.fromRGB(160, 170, 188), false)
+local pages = {}
+local tabButtons = {}
+
+-- content
+local content = Instance.new("Frame")
+content.Name = "Content"
+content.Position = UDim2.fromOffset(8, 76)
+content.Size = UDim2.new(1, -16, 0, 176)
+content.BackgroundTransparency = 1
+content.Parent = panel
+
+-- footer
+local footerLine = Instance.new("Frame")
+footerLine.Name = "FooterLine"
+footerLine.Position = UDim2.fromOffset(0, 252)
+footerLine.Size = UDim2.new(1, 0, 0, 1)
+footerLine.BackgroundColor3 = Color3.fromRGB(42, 46, 58)
+footerLine.BorderSizePixel = 0
+footerLine.Parent = panel
+
+local statusDot = Instance.new("Frame")
+statusDot.Name = "StatusDot"
+statusDot.AnchorPoint = Vector2.new(0.5, 0.5)
+statusDot.Position = UDim2.fromOffset(16, 270)
+statusDot.Size = UDim2.fromOffset(8, 8)
+statusDot.BackgroundColor3 = Color3.fromRGB(150, 155, 165)
+statusDot.BorderSizePixel = 0
+statusDot.Parent = panel
+corner(statusDot, 1)
+
+local statusLbl = makeLabel(panel, "Aimbot OFF — tap AIM to enable", 11, COLORS.muted, false)
 statusLbl.Name = "Status"
-statusLbl.Position = UDim2.new(0, 10, 1, -22)
-statusLbl.Size = UDim2.new(1, -20, 0, 18)
+statusLbl.Position = UDim2.fromOffset(28, 258)
+statusLbl.Size = UDim2.new(1, -74, 0, 22)
 statusLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
--- ---------- slider drag state (shared) ----------
-local sliderDrag = { activeTrack = nil, activeInput = nil, updateFn = nil }
+local versionLbl = makeLabel(panel, "v2", 10, Color3.fromRGB(100, 108, 124), false)
+versionLbl.Position = UDim2.new(1, -42, 0, 258)
+versionLbl.Size = UDim2.fromOffset(34, 22)
+versionLbl.TextXAlignment = Enum.TextXAlignment.Right
 
-local function pointerPosition(input)
-	return Vector2.new(input.Position.X, input.Position.Y)
+local function selectTab(name)
+	if not pages[name] then return end
+	state.activeTab = name
+	for n, page in pairs(pages) do
+		page.Visible = (n == name)
+	end
+	for n, btn in pairs(tabButtons) do
+		local active = (n == name)
+		btn.BackgroundColor3 = active and COLORS.tabActive or COLORS.tabIdle
+		btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(158, 168, 186)
+	end
 end
 
-local function isPointerInput(input)
-	return input.UserInputType == Enum.UserInputType.Touch
-		or input.UserInputType == Enum.UserInputType.MouseButton1
+for _, name in ipairs({ "Aimbot", "Target", "Visuals" }) do
+	local page = Instance.new("Frame")
+	page.Name = name .. "Page"
+	page.Size = UDim2.fromScale(1, 1)
+	page.BackgroundTransparency = 1
+	page.Visible = false
+	page.Parent = content
+
+	local pageLayout = Instance.new("UIListLayout")
+	pageLayout.FillDirection = Enum.FillDirection.Vertical
+	pageLayout.Padding = UDim.new(0, 6)
+	pageLayout.SortOrder = Enum.SortOrder.LayoutOrder
+	pageLayout.Parent = page
+
+	local pagePad = Instance.new("UIPadding")
+	pagePad.PaddingLeft = UDim.new(0, 4)
+	pagePad.PaddingRight = UDim.new(0, 4)
+	pagePad.PaddingTop = UDim.new(0, 2)
+	pagePad.PaddingBottom = UDim.new(0, 2)
+	pagePad.Parent = page
+	pages[name] = page
+
+	local tab = makeTextButton(tabBar, name)
+	tab.Size = UDim2.new(1 / 3, -3, 1, 0)
+	tab.BackgroundColor3 = COLORS.tabIdle
+	tab.TextColor3 = Color3.fromRGB(158, 168, 186)
+	tab.TextSize = 11
+	corner(tab, 0.4)
+	tab.Activated:Connect(safe(function()
+		selectTab(name)
+	end))
+	tabButtons[name] = tab
 end
 
-local function buildSliderRow(def, parent)
-	local row = Instance.new("Frame")
-	row.Name = def.key
-	row.Size = UDim2.new(1, 0, 0, 38)
-	row.BackgroundTransparency = 1
-	row.Parent = parent
+-- ---------- mobile-friendly row builders ----------
+local sliderDrag = { activeTrack = nil, activeInput = nil }
 
-	local lbl = makeLabel(row, def.label, 12)
-	lbl.Position = UDim2.fromOffset(0, 0)
-	lbl.Size = UDim2.new(1, -60, 0, 16)
+local function makeSliderRow(parent, key)
+	local def = featureByKey[key]
+	local card = makeCard(parent, 48)
+	card.Name = key
 
-	local valLbl = makeLabel(row, "", 12, Color3.fromRGB(140, 200, 255), true)
-	valLbl.Position = UDim2.new(1, -70, 0, 0)
-	valLbl.Size = UDim2.fromOffset(70, 16)
+	local lbl = makeLabel(card, def.label, 12, COLORS.text, true)
+	lbl.Position = UDim2.fromOffset(10, 4)
+	lbl.Size = UDim2.new(1, -100, 0, 16)
+
+	local valLbl = makeLabel(card, "", 12, COLORS.accent, true)
+	valLbl.AnchorPoint = Vector2.new(1, 0)
+	valLbl.Position = UDim2.new(1, -10, 0, 4)
+	valLbl.Size = UDim2.fromOffset(88, 16)
 	valLbl.TextXAlignment = Enum.TextXAlignment.Right
 
 	local track = Instance.new("Frame")
 	track.Name = "Track"
-	track.Position = UDim2.fromOffset(0, 20)
-	track.Size = UDim2.new(1, 0, 0, 22)
+	track.Position = UDim2.fromOffset(14, 22)
+	track.Size = UDim2.new(1, -28, 0, 24)
 	track.BackgroundTransparency = 1
 	track.Active = true
-	track.Parent = row
+	track.Parent = card
 
 	local bar = Instance.new("Frame")
 	bar.AnchorPoint = Vector2.new(0, 0.5)
 	bar.Position = UDim2.new(0, 0, 0.5, 0)
-	bar.Size = UDim2.new(1, 0, 0, 8)
-	bar.BackgroundColor3 = Color3.fromRGB(42, 47, 60)
+	bar.Size = UDim2.new(1, 0, 0, 10)
+	bar.BackgroundColor3 = Color3.fromRGB(44, 49, 62)
 	bar.BorderSizePixel = 0
 	bar.Parent = track
 	corner(bar, 1)
@@ -378,7 +506,7 @@ local function buildSliderRow(def, parent)
 	fill.AnchorPoint = Vector2.new(0, 0.5)
 	fill.Position = UDim2.new(0, 0, 0.5, 0)
 	fill.Size = UDim2.fromScale(0.5, 1)
-	fill.BackgroundColor3 = Color3.fromRGB(72, 150, 245)
+	fill.BackgroundColor3 = COLORS.green
 	fill.BorderSizePixel = 0
 	fill.Parent = bar
 	corner(fill, 1)
@@ -386,16 +514,16 @@ local function buildSliderRow(def, parent)
 	local knob = Instance.new("Frame")
 	knob.AnchorPoint = Vector2.new(0.5, 0.5)
 	knob.Position = UDim2.new(0.5, 0, 0.5, 0)
-	knob.Size = UDim2.fromOffset(18, 18)
+	knob.Size = UDim2.fromOffset(22, 22)
 	knob.BackgroundColor3 = Color3.fromRGB(240, 243, 250)
 	knob.BorderSizePixel = 0
 	knob.Parent = track
 	corner(knob, 1)
 
 	local function setVisual(v)
-		local pct = (v - def.min) / (def.max - def.min)
-		fill.Size = UDim2.fromScale(math.clamp(pct, 0, 1), 1)
-		knob.Position = UDim2.new(math.clamp(pct, 0, 1), 0, 0.5, 0)
+		local pct = math.clamp((v - def.min) / (def.max - def.min), 0, 1)
+		fill.Size = UDim2.fromScale(pct, 1)
+		knob.Position = UDim2.new(pct, 0, 0.5, 0)
 		valLbl.Text = def.format and def.format(v) or tostring(v)
 	end
 
@@ -411,93 +539,188 @@ local function buildSliderRow(def, parent)
 		if not isPointerInput(input) then return end
 		sliderDrag.activeTrack = track
 		sliderDrag.activeInput = input
-		sliderDrag.updateFn = setVisual
 		local v = valueFromX(input.Position.X)
-		state.setConfig(def.key, v)
+		state.setConfig(key, v)
 	end))
 
-	state.featureControls[def.key] = function(v)
-		setVisual(v)
-	end
-	return row
+	state.featureControls[key] = setVisual
+	return card
 end
 
-local function buildToggleRow(def, parent)
-	local row = Instance.new("Frame")
-	row.Name = def.key
-	row.Size = UDim2.new(1, 0, 0, 27)
-	row.BackgroundTransparency = 1
-	row.Parent = parent
+local function makeSwitchRow(parent, key, desc, height)
+	local card = makeCard(parent, height or 44)
+	card.Name = key
 
-	local lbl = makeLabel(row, def.label, 12)
-	lbl.Position = UDim2.fromOffset(0, 0)
-	lbl.Size = UDim2.new(1, -86, 1, 0)
+	local lbl = makeLabel(card, featureByKey[key].label, 12, COLORS.text, true)
+	lbl.Position = UDim2.fromOffset(10, 5)
+	lbl.Size = UDim2.new(1, -84, 0, 16)
 
-	local btn = makeButton(row, "OFF")
-	btn.AnchorPoint = Vector2.new(1, 0.5)
-	btn.Position = UDim2.new(1, 0, 0.5, 0)
-	btn.Size = UDim2.fromOffset(80, 23)
-
-	local function setVisual(v)
-		local on = v == true
-		btn.Text = def.format and def.format(v) or (on and "ON" or "OFF")
-		if def.kind == "toggle" then
-			btn.BackgroundColor3 = on and Color3.fromRGB(38, 166, 91) or Color3.fromRGB(46, 52, 66)
-		else
-			btn.BackgroundColor3 = Color3.fromRGB(56, 107, 212)
-		end
+	if desc then
+		local sub = makeLabel(card, desc, 10, COLORS.muted, false)
+		sub.Position = UDim2.fromOffset(10, 22)
+		sub.Size = UDim2.new(1, -84, 0, 14)
 	end
+
+	local btn = makeTextButton(card, "OFF")
+	btn.AnchorPoint = Vector2.new(1, 0.5)
+	btn.Position = UDim2.new(1, -10, 0.5, 0)
+	btn.Size = UDim2.fromOffset(54, 26)
+	corner(btn, 1)
 
 	btn.Activated:Connect(safe(function()
-		local cur = config[def.key]
-		if def.kind == "toggle" then
-			state.setConfig(def.key, not cur)
+		if key == "enabled" then
+			state.toggleEnabled()
 		else
-			local values = def.values
-			local idx = 1
-			for i, v in ipairs(values) do
-				if v == cur then idx = i break end
-			end
-			state.setConfig(def.key, values[(idx % #values) + 1])
+			state.setConfig(key, not config[key])
 		end
 	end))
 
-	state.featureControls[def.key] = setVisual
-	return row
+	state.featureControls[key] = function(v)
+		styleToggleButton(btn, v == true)
+	end
+	return card
 end
 
-for order, def in ipairs(FEATURES) do
-	local row
-	if def.kind == "slider" then
-		row = buildSliderRow(def, featureScroll)
-	else
-		row = buildToggleRow(def, featureScroll)
+local function makeSegmentedRow(parent, key)
+	local def = featureByKey[key]
+	local card = makeCard(parent, 42)
+	card.Name = key
+
+	local lbl = makeLabel(card, def.label, 12, COLORS.text, true)
+	lbl.Position = UDim2.fromOffset(10, 0)
+	lbl.Size = UDim2.new(1, -168, 1, 0)
+
+	local seg = Instance.new("Frame")
+	seg.AnchorPoint = Vector2.new(1, 0.5)
+	seg.Position = UDim2.new(1, -8, 0.5, 0)
+	seg.Size = UDim2.fromOffset(148, 30)
+	seg.BackgroundColor3 = Color3.fromRGB(38, 42, 54)
+	seg.BorderSizePixel = 0
+	seg.Parent = card
+	corner(seg, 0.4)
+
+	local segLayout = Instance.new("UIListLayout")
+	segLayout.FillDirection = Enum.FillDirection.Horizontal
+	segLayout.Padding = UDim.new(0, 2)
+	segLayout.HorizontalAlignment = Enum.HorizontalAlignment.Center
+	segLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	segLayout.Parent = seg
+
+	local buttons = {}
+	local function update(v)
+		for value, btn in pairs(buttons) do
+			local active = (value == v)
+			btn.BackgroundColor3 = active and COLORS.green or Color3.fromRGB(46, 51, 64)
+			btn.TextColor3 = active and Color3.fromRGB(255, 255, 255) or Color3.fromRGB(168, 178, 196)
+		end
 	end
-	row.LayoutOrder = order
+
+	for _, value in ipairs(def.values) do
+		local btn = makeTextButton(seg, def.format(value))
+		btn.Size = UDim2.fromOffset(68, 24)
+		btn.TextSize = 11
+		corner(btn, 0.35)
+		btn.Activated:Connect(safe(function()
+			state.setConfig(key, value)
+		end))
+		buttons[value] = btn
+	end
+
+	state.featureControls[key] = update
+	return card
 end
+
+-- ---------- pages ----------
+do
+	local page = pages["Aimbot"]
+	local r1 = makeSwitchRow(page, "enabled", "Auto-lock target inside circle", 46)
+	r1.LayoutOrder = 1
+	local r2 = makeSliderRow(page, "aimSpeed")
+	r2.LayoutOrder = 2
+	local r3 = makeSegmentedRow(page, "aimPart")
+	r3.LayoutOrder = 3
+end
+
+do
+	local page = pages["Target"]
+	local r1 = makeSliderRow(page, "maxDistance")
+	r1.LayoutOrder = 1
+	local r2 = makeSwitchRow(page, "teamCheck", "Ignore teammates", 44)
+	r2.LayoutOrder = 2
+	local r3 = makeSwitchRow(page, "wallCheck", "Require line of sight", 44)
+	r3.LayoutOrder = 3
+end
+
+do
+	local page = pages["Visuals"]
+	local r1 = makeSliderRow(page, "fovRadius")
+	r1.LayoutOrder = 1
+	local r2 = makeSwitchRow(page, "showCircle", "Draw radius on screen", 44)
+	r2.LayoutOrder = 2
+
+	local legend = makeCard(page, 34)
+	legend.Name = "Legend"
+	legend.LayoutOrder = 3
+	local legendLayout = Instance.new("UIListLayout")
+	legendLayout.FillDirection = Enum.FillDirection.Horizontal
+	legendLayout.VerticalAlignment = Enum.VerticalAlignment.Center
+	legendLayout.Padding = UDim.new(0, 16)
+	legendLayout.Parent = legend
+	local legendPad = Instance.new("UIPadding")
+	legendPad.PaddingLeft = UDim.new(0, 12)
+	legendPad.Parent = legend
+
+	local legendItems = {
+		{ color = Color3.fromRGB(200, 205, 215), label = "Off" },
+		{ color = COLORS.green, label = "Armed" },
+		{ color = COLORS.red, label = "Locked" },
+	}
+	for _, item in ipairs(legendItems) do
+		local entry = Instance.new("Frame")
+		entry.Size = UDim2.fromOffset(80, 20)
+		entry.BackgroundTransparency = 1
+		entry.Parent = legend
+
+		local dot = Instance.new("Frame")
+		dot.AnchorPoint = Vector2.new(0, 0.5)
+		dot.Position = UDim2.new(0, 0, 0.5, 0)
+		dot.Size = UDim2.fromOffset(10, 10)
+		dot.BackgroundColor3 = item.color
+		dot.BorderSizePixel = 0
+		dot.Parent = entry
+		corner(dot, 1)
+
+		local lbl = makeLabel(entry, item.label, 11, COLORS.muted, false)
+		lbl.Position = UDim2.fromOffset(16, 0)
+		lbl.Size = UDim2.new(1, -16, 1, 0)
+	end
+end
+
+selectTab("Aimbot")
 
 -- ---------- config mutation + UI refresh ----------
-local function refreshToggleButtons()
-	local on = config.enabled == true
-	aimBtn.Text = on and "AIM ON" or "AIM OFF"
-	aimBtn.TextSize = 12
-	aimBtn.BackgroundColor3 = on and Color3.fromRGB(38, 166, 91) or Color3.fromRGB(45, 48, 56)
-	panelEnableBtn.Text = on and "ON" or "OFF"
-	panelEnableBtn.BackgroundColor3 = on and Color3.fromRGB(38, 166, 91) or Color3.fromRGB(46, 52, 66)
-end
-
 local function refreshFeature(key)
 	local def = featureByKey[key]
 	local ctrl = state.featureControls[key]
 	if def and ctrl then
 		ctrl(config[key])
 	end
+	applyCircle()
+end
+
+local function refreshEnabledUI()
+	local on = config.enabled == true
+	aimBtn.Text = on and "AIM ON" or "AIM OFF"
+	aimBtn.TextSize = 12
+	aimBtn.BackgroundColor3 = on and Color3.fromRGB(38, 166, 91) or Color3.fromRGB(45, 48, 56)
+	styleToggleButton(masterBtn, on)
 end
 
 function state.setConfig(key, value)
 	if key == "enabled" then
 		config.enabled = value == true
-		refreshToggleButtons()
+		refreshEnabledUI()
+		refreshFeature("enabled")
 		state.lastStatus = nil
 		scheduleSave()
 		return
@@ -508,9 +731,6 @@ function state.setConfig(key, value)
 	if clean == nil then return end
 	config[key] = clean
 	refreshFeature(key)
-	if key == "fovRadius" or key == "showCircle" then
-		applyCircle()
-	end
 	scheduleSave()
 end
 
@@ -521,6 +741,24 @@ function state.toggleEnabled(force)
 		state.setConfig("enabled", not config.enabled)
 	end
 end
+
+function state.openMenu(open)
+	if open == nil then
+		open = not state.menuOpen
+	end
+	state.menuOpen = open == true
+	panel.Visible = state.menuOpen
+	menuBtn.BackgroundColor3 = state.menuOpen and COLORS.tabActive or Color3.fromRGB(45, 48, 56)
+end
+
+state.selectTab = selectTab
+state.ui = {
+	gui = gui,
+	panel = panel,
+	circle = circle,
+	pages = pages,
+	tabs = tabButtons,
+}
 
 -- ---------- draggable helper (touch + mouse) ----------
 local function makeDraggable(handle, target, onTap, clampToScreen)
@@ -550,13 +788,12 @@ local function makeDraggable(handle, target, onTap, clampToScreen)
 		if drag.moved then
 			local newX = drag.startAbs.X + delta.X
 			local newY = drag.startAbs.Y + delta.Y
+			local sz = target.AbsoluteSize
 			if clampToScreen then
 				local vp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-				local sz = target.AbsoluteSize
 				newX = math.clamp(newX, 0, math.max(0, vp.X - sz.X))
 				newY = math.clamp(newY, 0, math.max(0, vp.Y - sz.Y))
 			end
-			local sz = target.AbsoluteSize
 			local ap = target.AnchorPoint
 			target.Position = UDim2.fromOffset(
 				newX + ap.X * sz.X,
@@ -586,20 +823,18 @@ makeDraggable(aimBtn, aimBtn, function()
 	state.toggleEnabled()
 end)
 
-makeDraggable(cfgBtn, cfgBtn, function()
-	panel.Visible = not panel.Visible
-	cfgBtn.BackgroundColor3 = panel.Visible and Color3.fromRGB(56, 107, 212) or Color3.fromRGB(46, 52, 66)
+makeDraggable(menuBtn, menuBtn, function()
+	state.openMenu()
 end)
 
 makeDraggable(header, panel, nil, true)
 
-panelEnableBtn.Activated:Connect(safe(function()
+masterBtn.Activated:Connect(safe(function()
 	state.toggleEnabled()
 end))
 
 closeBtn.Activated:Connect(safe(function()
-	panel.Visible = false
-	cfgBtn.BackgroundColor3 = Color3.fromRGB(46, 52, 66)
+	state.openMenu(false)
 end))
 
 -- shared slider input handling
@@ -612,7 +847,7 @@ track(UserInputService.InputChanged:Connect(safe(function(input)
 	end
 	local key = sliderDrag.activeTrack.Parent.Name
 	local def = featureByKey[key]
-	if not def then return end
+	if not def or def.kind ~= "slider" then return end
 	local pos = sliderDrag.activeTrack.AbsolutePosition
 	local width = math.max(1, sliderDrag.activeTrack.AbsoluteSize.X)
 	local pct = math.clamp((input.Position.X - pos.X) / width, 0, 1)
@@ -625,7 +860,6 @@ track(UserInputService.InputEnded:Connect(safe(function(input)
 	if input == sliderDrag.activeInput or input.UserInputType == Enum.UserInputType.MouseButton1 then
 		sliderDrag.activeTrack = nil
 		sliderDrag.activeInput = nil
-		sliderDrag.updateFn = nil
 	end
 end)))
 
@@ -745,7 +979,6 @@ local function applyAim(cam, targetPos, dt)
 	else
 		newLook = newLook.Unit
 	end
-	-- Keep camera position, rotate view toward target (no roll).
 	if math.abs(newLook.Y) > 0.999 then
 		cam.CFrame = CFrame.lookAt(origin, origin + newLook, Vector3.zAxis)
 	else
@@ -777,7 +1010,6 @@ local function onRender()
 	state.targetPlayer = targetPlayer
 	state.targetDist = targetDist
 
-	-- circle color feedback
 	local mode
 	if not config.enabled then
 		mode = "off"
@@ -788,30 +1020,29 @@ local function onRender()
 	end
 	if mode ~= state.lastCircleMode then
 		state.lastCircleMode = mode
+		local color, transparency
 		if mode == "locked" then
-			circleStroke.Color = Color3.fromRGB(255, 85, 85)
-			circleStroke.Transparency = 0.1
+			color, transparency = COLORS.red, 0.1
 		elseif mode == "idle" then
-			circleStroke.Color = Color3.fromRGB(80, 225, 150)
-			circleStroke.Transparency = 0.15
+			color, transparency = COLORS.green, 0.15
 		else
-			circleStroke.Color = Color3.fromRGB(200, 205, 215)
-			circleStroke.Transparency = 0.45
+			color, transparency = Color3.fromRGB(200, 205, 215), 0.45
 		end
+		circleStroke.Color = color
+		circleStroke.Transparency = transparency
+		statusDot.BackgroundColor3 = color
 	end
 
-	-- status text (throttled)
 	if now - state.lastStatusAt >= 0.1 then
 		state.lastStatusAt = now
 		local text
 		if not config.enabled then
-			text = "Status: OFF"
+			text = "Aimbot OFF — tap AIM to enable"
 		elseif targetPlayer then
-			local vp = cam.ViewportSize
 			local px = targetDist and math.floor(targetDist) or 0
-			text = string.format("Target: %s  (%d px, %.0f%% speed)", targetPlayer.Name, px, config.aimSpeed)
+			text = string.format("Target: %s  (%d px)", targetPlayer.Name, px)
 		else
-			text = "Target: none inside circle"
+			text = "No target inside circle"
 		end
 		if text ~= state.lastStatus then
 			state.lastStatus = text
@@ -828,8 +1059,7 @@ track(UserInputService.InputBegan:Connect(safe(function(input, gameProcessed)
 	if input.KeyCode == Enum.KeyCode.Z then
 		state.toggleEnabled()
 	elseif input.KeyCode == Enum.KeyCode.H then
-		panel.Visible = not panel.Visible
-		cfgBtn.BackgroundColor3 = panel.Visible and Color3.fromRGB(56, 107, 212) or Color3.fromRGB(46, 52, 66)
+		state.openMenu()
 	end
 end)))
 
@@ -859,10 +1089,11 @@ env[STATE_KEY] = state
 
 -- initial UI sync
 applyCircle()
-refreshToggleButtons()
+refreshEnabledUI()
 for key in pairs(featureByKey) do
 	refreshFeature(key)
 end
+state.openMenu(false)
 
-print("[aimcircle] " .. VERSION .. " ready — UI buttons: AIM / CFG")
+print("[aimcircle] " .. VERSION .. " ready — buttons: AIM / MENU")
 return VERSION .. " loaded"

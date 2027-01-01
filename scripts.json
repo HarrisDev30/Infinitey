@@ -2,7 +2,7 @@
   {
     "name": "Aim Circle",
     "path": "aimcircle.lua",
-    "desc": "Adjustable FOV circle + smooth aimbot with mobile UI"
+    "desc": "Adjustable FOV circle + smooth aimbot with dedicated tabbed mobile menu"
   },
   {
     "name": "Mobile Fly",
