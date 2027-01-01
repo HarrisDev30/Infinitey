@@ -1,8 +1,9 @@
--- Infinitey Hub UI (Mobile-Friendly + Toggleable)
--- In-game launcher for all Infinitey tools (Dex, SimpleSpy, Infinite Yield, F3X, Loggers, MCP Bridge, etc.)
+-- Infinitey Hub (Compact & Mobile-Friendly)
+-- Simple in-game launcher with built-in Logs and MCP Bridge tab.
 
 local Players = game:GetService("Players")
 local CoreGui = game:GetService("CoreGui")
+local LogService = game:GetService("LogService")
 local UserInputService = game:GetService("UserInputService")
 
 local getgenvFn = (type(getgenv) == "function" and getgenv) or function() return _G end
@@ -16,122 +17,22 @@ local config = env.InfiniteyHubConfig or {}
 local BASE_URL = config.baseUrl or "https://raw.githubusercontent.com/HarrisDev30/Infinitey/main/"
 
 local TOOLS = {
-	{
-		id = "iy",
-		name = "Infinite Yield",
-		category = "Admin & FE",
-		path = "iyfd.lua",
-		desc = "FE admin command bar with 300+ commands (fly, noclip, esp, etc.).",
-	},
-	{
-		id = "dex",
-		name = "Dex Explorer",
-		category = "Explorer & Spy",
-		path = "dex.lua",
-		desc = "Inspect the live DataModel hierarchy, properties, and scripts.",
-	},
-	{
-		id = "dexpp",
-		name = "Dex++",
-		category = "Explorer & Spy",
-		path = "dexplusplus.lua",
-		desc = "Enhanced Dex Explorer with extra script viewer and property tools.",
-	},
-	{
-		id = "simplespy",
-		name = "SimpleSpy V3",
-		category = "Explorer & Spy",
-		path = "SimpleSpyV3/main.lua",
-		desc = "Capture RemoteEvent/RemoteFunction calls and generate replay code.",
-	},
-	{
-		id = "f3x",
-		name = "F3X Building Tools",
-		category = "Admin & FE",
-		path = "f3x.lua",
-		desc = "In-game part building, moving, resizing, and coloring tools.",
-	},
-	{
-		id = "console",
-		name = "Console",
-		category = "Logging & Debug",
-		path = "console.lua",
-		desc = "In-game developer console for outputs, warnings, and errors.",
-	},
-	{
-		id = "executor",
-		name = "In-Game Executor",
-		category = "Logging & Debug",
-		path = "executor.lua",
-		desc = "Lightweight Luau script editor and runner inside the game.",
-	},
-	{
-		id = "animlogger",
-		name = "Animation Logger",
-		category = "Logging & Debug",
-		path = "animationlogger.lua",
-		desc = "Log AnimationIds played by characters and copy asset IDs.",
-	},
-	{
-		id = "audiologger",
-		name = "Audio Logger",
-		category = "Logging & Debug",
-		path = "audiologger.lua",
-		desc = "Capture Sound asset IDs playing in the current game.",
-	},
-	{
-		id = "serverscanner",
-		name = "Server Scanner",
-		category = "Utility & MCP",
-		path = "serverscanner.lua",
-		desc = "Scan and inspect active servers for the current place.",
-	},
-	{
-		id = "saveinstance",
-		name = "Universal SaveInstance",
-		category = "Utility & MCP",
-		path = "UniversalSynSaveInstance.lua",
-		invokeReturn = true,
-		desc = "Save/download the current Roblox place and scripts.",
-	},
-	{
-		id = "advdecompiler",
-		name = "Advanced Decompiler V3",
-		category = "Explorer & Spy",
-		path = "AdvancedDecompilerV3/init.lua",
-		desc = "Loads AdvancedDecompilerV3 and registers decompile().",
-	},
-	{
-		id = "konstant",
-		name = "Konstant Decompiler",
-		category = "Explorer & Spy",
-		path = "konstant.lua",
-		desc = "Bytecode-to-Luau decompiler powered by the Konstant API.",
-	},
-	{
-		id = "wallwalker",
-		name = "Wall Walker",
-		category = "Admin & FE",
-		path = "wallwalker.lua",
-		desc = "FE gravity controller for walking on walls and ceilings.",
-	},
-	{
-		id = "vr",
-		name = "VR Script",
-		category = "Admin & FE",
-		path = "vr.lua",
-		desc = "FE VR mode / hand & head controller emulation script.",
-	},
-	{
-		id = "mcp",
-		name = "MCP Bridge",
-		category = "Utility & MCP",
-		path = "mcp_bridge.lua",
-		desc = "Connect this Roblox client to OpenCode / MCP on your laptop.",
-	},
+	{ name = "Infinite Yield", path = "iyfd.lua" },
+	{ name = "Dex Explorer", path = "dex.lua" },
+	{ name = "Dex++", path = "dexplusplus.lua" },
+	{ name = "SimpleSpy V3", path = "SimpleSpyV3/main.lua" },
+	{ name = "F3X Building Tools", path = "f3x.lua" },
+	{ name = "Console", path = "console.lua" },
+	{ name = "Executor", path = "executor.lua" },
+	{ name = "Animation Logger", path = "animationlogger.lua" },
+	{ name = "Audio Logger", path = "audiologger.lua" },
+	{ name = "Server Scanner", path = "serverscanner.lua" },
+	{ name = "SaveInstance", path = "UniversalSynSaveInstance.lua", invokeReturn = true },
+	{ name = "Advanced Decompiler", path = "AdvancedDecompilerV3/init.lua" },
+	{ name = "Konstant Decompiler", path = "konstant.lua" },
+	{ name = "Wall Walker", path = "wallwalker.lua" },
+	{ name = "VR Script", path = "vr.lua" },
 }
-
-local CATEGORIES = { "All", "Explorer & Spy", "Admin & FE", "Logging & Debug", "Utility & MCP" }
 
 local function getGuiParent()
 	if type(gethui) == "function" then
@@ -154,48 +55,7 @@ local function loadScriptSource(relPath)
 			end
 		end
 	end
-	local url = BASE_URL .. relPath
-	return game:HttpGet(url, true)
-end
-
-local function launchTool(tool, statusBtn)
-	if statusBtn then
-		statusBtn.Text = "..."
-		statusBtn.BackgroundColor3 = Color3.fromRGB(70, 95, 140)
-	end
-
-	task.spawn(function()
-		local ok, err = pcall(function()
-			local src = loadScriptSource(tool.path)
-			local fn, compileErr = loadstring(src, tool.name)
-			if not fn then
-				error(compileErr or "Failed to compile")
-			end
-			local ret = fn()
-			if tool.invokeReturn and type(ret) == "function" then
-				ret()
-			end
-		end)
-
-		if statusBtn and statusBtn.Parent then
-			if ok then
-				statusBtn.Text = "OK"
-				statusBtn.BackgroundColor3 = Color3.fromRGB(46, 138, 87)
-			else
-				statusBtn.Text = "Err"
-				statusBtn.BackgroundColor3 = Color3.fromRGB(165, 55, 55)
-				warn("[Infinitey Hub] Failed to launch " .. tool.name .. ": " .. tostring(err))
-			end
-			task.delay(2.0, function()
-				if statusBtn and statusBtn.Parent then
-					statusBtn.Text = (tool.id == "mcp") and "Connect" or "Launch"
-					statusBtn.BackgroundColor3 = (tool.id == "mcp")
-						and Color3.fromRGB(46, 138, 87)
-						or Color3.fromRGB(56, 107, 212)
-				end
-			end)
-		end
-	end)
+	return game:HttpGet(BASE_URL .. relPath, true)
 end
 
 -- Build UI
@@ -205,320 +65,416 @@ screenGui.ResetOnSpawn = false
 screenGui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 screenGui.Parent = getGuiParent()
 
--- Floating Toggle Button (always visible to hide/open the Hub)
+-- Small floating toggle pill
 local toggleBtn = Instance.new("TextButton")
 toggleBtn.Name = "HubToggleBtn"
-toggleBtn.Size = UDim2.new(0, 74, 0, 28)
-toggleBtn.Position = UDim2.new(0, 12, 0, 56)
-toggleBtn.BackgroundColor3 = Color3.fromRGB(34, 39, 52)
+toggleBtn.Size = UDim2.new(0, 56, 0, 26)
+toggleBtn.Position = UDim2.new(0, 12, 0, 54)
+toggleBtn.BackgroundColor3 = Color3.fromRGB(30, 34, 44)
 toggleBtn.Font = Enum.Font.GothamBold
-toggleBtn.Text = "IY Hub"
-toggleBtn.TextColor3 = Color3.fromRGB(238, 242, 250)
+toggleBtn.Text = "IY"
+toggleBtn.TextColor3 = Color3.fromRGB(235, 240, 250)
 toggleBtn.TextSize = 12
 toggleBtn.ZIndex = 20
 toggleBtn.Parent = screenGui
-Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 14)
+Instance.new("UICorner", toggleBtn).CornerRadius = UDim.new(0, 13)
 
-local toggleStroke = Instance.new("UIStroke")
-toggleStroke.Color = Color3.fromRGB(70, 115, 215)
+local toggleStroke = Instance.new("UIStroke", toggleBtn)
+toggleStroke.Color = Color3.fromRGB(68, 114, 210)
 toggleStroke.Thickness = 1.5
-toggleStroke.Parent = toggleBtn
 
--- Responsive Main Frame (fits mobile & desktop cleanly)
+-- Compact Main Window (fits comfortably on phone screens)
 local mainFrame = Instance.new("Frame")
 mainFrame.Name = "MainFrame"
 mainFrame.AnchorPoint = Vector2.new(0.5, 0.5)
-mainFrame.Size = UDim2.fromScale(0.92, 0.78)
+mainFrame.Size = UDim2.fromScale(0.76, 0.64)
 mainFrame.Position = UDim2.fromScale(0.5, 0.5)
-mainFrame.BackgroundColor3 = Color3.fromRGB(20, 22, 28)
+mainFrame.BackgroundColor3 = Color3.fromRGB(22, 24, 30)
 mainFrame.BorderSizePixel = 0
 mainFrame.ClipsDescendants = true
 mainFrame.Parent = screenGui
 
-local sizeConstraint = Instance.new("UISizeConstraint")
-sizeConstraint.MinSize = Vector2.new(280, 250)
-sizeConstraint.MaxSize = Vector2.new(430, 360)
-sizeConstraint.Parent = mainFrame
+local sizeLimit = Instance.new("UISizeConstraint", mainFrame)
+sizeLimit.MinSize = Vector2.new(250, 200)
+sizeLimit.MaxSize = Vector2.new(330, 245)
 
-Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 10)
+Instance.new("UICorner", mainFrame).CornerRadius = UDim.new(0, 9)
 
-local mainStroke = Instance.new("UIStroke")
+local mainStroke = Instance.new("UIStroke", mainFrame)
 mainStroke.Color = Color3.fromRGB(48, 54, 68)
 mainStroke.Thickness = 1
-mainStroke.Parent = mainFrame
 
--- Header (compact 34px)
+-- Header (30px)
 local header = Instance.new("Frame")
-header.Name = "Header"
-header.Size = UDim2.new(1, 0, 0, 34)
-header.BackgroundColor3 = Color3.fromRGB(28, 31, 40)
+header.Size = UDim2.new(1, 0, 0, 30)
+header.BackgroundColor3 = Color3.fromRGB(30, 33, 42)
 header.BorderSizePixel = 0
 header.Parent = mainFrame
 
-local titleLabel = Instance.new("TextLabel")
-titleLabel.Size = UDim2.new(1, -76, 1, 0)
-titleLabel.Position = UDim2.new(0, 10, 0, 0)
-titleLabel.BackgroundTransparency = 1
-titleLabel.Font = Enum.Font.GothamBold
-titleLabel.Text = "Infinitey Hub"
-titleLabel.TextColor3 = Color3.fromRGB(238, 242, 250)
-titleLabel.TextSize = 14
-titleLabel.TextXAlignment = Enum.TextXAlignment.Left
-titleLabel.Parent = header
+local titleLbl = Instance.new("TextLabel")
+titleLbl.Size = UDim2.new(1, -64, 1, 0)
+titleLbl.Position = UDim2.new(0, 10, 0, 0)
+titleLbl.BackgroundTransparency = 1
+titleLbl.Font = Enum.Font.GothamBold
+titleLbl.Text = "Infinitey"
+titleLbl.TextColor3 = Color3.fromRGB(238, 242, 250)
+titleLbl.TextSize = 13
+titleLbl.TextXAlignment = Enum.TextXAlignment.Left
+titleLbl.Parent = header
 
 local hideBtn = Instance.new("TextButton")
-hideBtn.Size = UDim2.new(0, 26, 0, 22)
-hideBtn.Position = UDim2.new(1, -60, 0.5, -11)
-hideBtn.BackgroundColor3 = Color3.fromRGB(42, 47, 60)
+hideBtn.Size = UDim2.new(0, 24, 0, 20)
+hideBtn.Position = UDim2.new(1, -54, 0.5, -10)
+hideBtn.BackgroundColor3 = Color3.fromRGB(46, 52, 66)
 hideBtn.Font = Enum.Font.GothamBold
 hideBtn.Text = "-"
-hideBtn.TextColor3 = Color3.fromRGB(220, 225, 235)
-hideBtn.TextSize = 15
+hideBtn.TextColor3 = Color3.fromRGB(230, 235, 245)
+hideBtn.TextSize = 14
 hideBtn.Parent = header
-Instance.new("UICorner", hideBtn).CornerRadius = UDim.new(0, 6)
+Instance.new("UICorner", hideBtn).CornerRadius = UDim.new(0, 5)
 
 local closeBtn = Instance.new("TextButton")
-closeBtn.Size = UDim2.new(0, 26, 0, 22)
-closeBtn.Position = UDim2.new(1, -30, 0.5, -11)
-closeBtn.BackgroundColor3 = Color3.fromRGB(150, 50, 55)
+closeBtn.Size = UDim2.new(0, 24, 0, 20)
+closeBtn.Position = UDim2.new(1, -27, 0.5, -10)
+closeBtn.BackgroundColor3 = Color3.fromRGB(150, 52, 56)
 closeBtn.Font = Enum.Font.GothamBold
 closeBtn.Text = "X"
 closeBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-closeBtn.TextSize = 12
+closeBtn.TextSize = 11
 closeBtn.Parent = header
-Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 6)
+Instance.new("UICorner", closeBtn).CornerRadius = UDim.new(0, 5)
 
--- Body Container
-local body = Instance.new("Frame")
-body.Name = "Body"
-body.Size = UDim2.new(1, 0, 1, -34)
-body.Position = UDim2.new(0, 0, 0, 34)
-body.BackgroundTransparency = 1
-body.Parent = mainFrame
+-- Tab Bar (26px)
+local tabBar = Instance.new("Frame")
+tabBar.Size = UDim2.new(1, -12, 0, 26)
+tabBar.Position = UDim2.new(0, 6, 0, 34)
+tabBar.BackgroundTransparency = 1
+tabBar.Parent = mainFrame
 
--- Search Box (compact 28px)
+local tabLayout = Instance.new("UIListLayout", tabBar)
+tabLayout.FillDirection = Enum.FillDirection.Horizontal
+tabLayout.Padding = UDim.new(0, 6)
+
+-- Content Area
+local contentArea = Instance.new("Frame")
+contentArea.Size = UDim2.new(1, -12, 1, -68)
+contentArea.Position = UDim2.new(0, 6, 0, 64)
+contentArea.BackgroundTransparency = 1
+contentArea.Parent = mainFrame
+
+-- Page 1: Tools
+local toolsPage = Instance.new("Frame")
+toolsPage.Size = UDim2.fromScale(1, 1)
+toolsPage.BackgroundTransparency = 1
+toolsPage.Parent = contentArea
+
 local searchBox = Instance.new("TextBox")
-searchBox.Size = UDim2.new(1, -16, 0, 28)
-searchBox.Position = UDim2.new(0, 8, 0, 8)
-searchBox.BackgroundColor3 = Color3.fromRGB(30, 34, 44)
-searchBox.PlaceholderText = "Search (dex, spy, admin, f3x, save)..."
-searchBox.PlaceholderColor3 = Color3.fromRGB(125, 134, 152)
+searchBox.Size = UDim2.new(1, 0, 0, 26)
+searchBox.BackgroundColor3 = Color3.fromRGB(32, 36, 46)
+searchBox.PlaceholderText = "Search tools..."
+searchBox.PlaceholderColor3 = Color3.fromRGB(130, 140, 158)
 searchBox.Text = ""
 searchBox.TextColor3 = Color3.fromRGB(235, 240, 248)
 searchBox.Font = Enum.Font.Gotham
 searchBox.TextSize = 12
 searchBox.ClearTextOnFocus = false
 searchBox.TextXAlignment = Enum.TextXAlignment.Left
-searchBox.Parent = body
+searchBox.Parent = toolsPage
 Instance.new("UICorner", searchBox).CornerRadius = UDim.new(0, 6)
+local sPad = Instance.new("UIPadding", searchBox)
+sPad.PaddingLeft = UDim.new(0, 8)
+sPad.PaddingRight = UDim.new(0, 8)
 
-local searchPad = Instance.new("UIPadding")
-searchPad.PaddingLeft = UDim.new(0, 8)
-searchPad.PaddingRight = UDim.new(0, 8)
-searchPad.Parent = searchBox
+local toolsList = Instance.new("ScrollingFrame")
+toolsList.Size = UDim2.new(1, 0, 1, -32)
+toolsList.Position = UDim2.new(0, 0, 0, 32)
+toolsList.BackgroundTransparency = 1
+toolsList.ScrollBarThickness = 3
+toolsList.ScrollBarImageColor3 = Color3.fromRGB(80, 90, 110)
+toolsList.CanvasSize = UDim2.new(0, 0, 0, 0)
+toolsList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+toolsList.Parent = toolsPage
 
--- Category Tabs (compact 26px)
-local tabBar = Instance.new("ScrollingFrame")
-tabBar.Size = UDim2.new(1, -16, 0, 26)
-tabBar.Position = UDim2.new(0, 8, 0, 42)
-tabBar.BackgroundTransparency = 1
-tabBar.ScrollBarThickness = 0
-tabBar.CanvasSize = UDim2.new(0, 0, 0, 0)
-tabBar.AutomaticCanvasSize = Enum.AutomaticSize.X
-tabBar.ScrollingDirection = Enum.ScrollingDirection.X
-tabBar.Parent = body
+local toolsLayout = Instance.new("UIListLayout", toolsList)
+toolsLayout.Padding = UDim.new(0, 4)
 
-local tabLayout = Instance.new("UIListLayout")
-tabLayout.FillDirection = Enum.FillDirection.Horizontal
-tabLayout.Padding = UDim.new(0, 5)
-tabLayout.Parent = tabBar
+-- Page 2: Built-in Logs
+local logsPage = Instance.new("Frame")
+logsPage.Size = UDim2.fromScale(1, 1)
+logsPage.BackgroundTransparency = 1
+logsPage.Visible = false
+logsPage.Parent = contentArea
 
--- Tool List
-local listFrame = Instance.new("ScrollingFrame")
-listFrame.Size = UDim2.new(1, -16, 1, -118)
-listFrame.Position = UDim2.new(0, 8, 0, 74)
-listFrame.BackgroundTransparency = 1
-listFrame.ScrollBarThickness = 3
-listFrame.ScrollBarImageColor3 = Color3.fromRGB(80, 90, 110)
-listFrame.CanvasSize = UDim2.new(0, 0, 0, 0)
-listFrame.AutomaticCanvasSize = Enum.AutomaticSize.Y
-listFrame.Parent = body
+local clearLogsBtn = Instance.new("TextButton")
+clearLogsBtn.Size = UDim2.new(0, 56, 0, 22)
+clearLogsBtn.Position = UDim2.new(1, -56, 0, 0)
+clearLogsBtn.BackgroundColor3 = Color3.fromRGB(46, 52, 66)
+clearLogsBtn.Font = Enum.Font.GothamMedium
+clearLogsBtn.Text = "Clear"
+clearLogsBtn.TextColor3 = Color3.fromRGB(230, 235, 245)
+clearLogsBtn.TextSize = 11
+clearLogsBtn.Parent = logsPage
+Instance.new("UICorner", clearLogsBtn).CornerRadius = UDim.new(0, 5)
 
-local listLayout = Instance.new("UIListLayout")
-listLayout.Padding = UDim.new(0, 6)
-listLayout.Parent = listFrame
+local logsInfoLbl = Instance.new("TextLabel")
+logsInfoLbl.Size = UDim2.new(1, -64, 0, 22)
+logsInfoLbl.BackgroundTransparency = 1
+logsInfoLbl.Font = Enum.Font.Gotham
+logsInfoLbl.Text = "Live Output"
+logsInfoLbl.TextColor3 = Color3.fromRGB(160, 170, 188)
+logsInfoLbl.TextSize = 11
+logsInfoLbl.TextXAlignment = Enum.TextXAlignment.Left
+logsInfoLbl.Parent = logsPage
 
--- MCP Quick Footer (compact 34px, responsive)
-local mcpBar = Instance.new("Frame")
-mcpBar.Size = UDim2.new(1, -16, 0, 34)
-mcpBar.Position = UDim2.new(0, 8, 1, -40)
-mcpBar.BackgroundColor3 = Color3.fromRGB(28, 32, 42)
-mcpBar.BorderSizePixel = 0
-mcpBar.Parent = body
-Instance.new("UICorner", mcpBar).CornerRadius = UDim.new(0, 7)
+local logsList = Instance.new("ScrollingFrame")
+logsList.Size = UDim2.new(1, 0, 1, -26)
+logsList.Position = UDim2.new(0, 0, 0, 26)
+logsList.BackgroundColor3 = Color3.fromRGB(16, 18, 24)
+logsList.BorderSizePixel = 0
+logsList.ScrollBarThickness = 3
+logsList.ScrollBarImageColor3 = Color3.fromRGB(80, 90, 110)
+logsList.CanvasSize = UDim2.new(0, 0, 0, 0)
+logsList.AutomaticCanvasSize = Enum.AutomaticSize.Y
+logsList.Parent = logsPage
+Instance.new("UICorner", logsList).CornerRadius = UDim.new(0, 6)
+
+local logsLayout = Instance.new("UIListLayout", logsList)
+logsLayout.Padding = UDim.new(0, 2)
+local lPad = Instance.new("UIPadding", logsList)
+lPad.PaddingLeft = UDim.new(0, 6)
+lPad.PaddingRight = UDim.new(0, 6)
+lPad.PaddingTop = UDim.new(0, 4)
+
+-- Page 3: MCP Bridge
+local mcpPage = Instance.new("Frame")
+mcpPage.Size = UDim2.fromScale(1, 1)
+mcpPage.BackgroundTransparency = 1
+mcpPage.Visible = false
+mcpPage.Parent = contentArea
 
 local hostInput = Instance.new("TextBox")
-hostInput.Size = UDim2.new(1, -142, 0, 24)
-hostInput.Position = UDim2.new(0, 6, 0.5, -12)
-hostInput.BackgroundColor3 = Color3.fromRGB(20, 23, 30)
-hostInput.PlaceholderText = "Host IP"
-hostInput.PlaceholderColor3 = Color3.fromRGB(120, 128, 145)
+hostInput.Size = UDim2.new(1, 0, 0, 28)
+hostInput.Position = UDim2.new(0, 0, 0, 4)
+hostInput.BackgroundColor3 = Color3.fromRGB(32, 36, 46)
+hostInput.PlaceholderText = "Laptop IP (e.g. 10.184.41.251)"
+hostInput.PlaceholderColor3 = Color3.fromRGB(130, 140, 158)
 hostInput.Text = (env.InfiniteyMCPConfig and env.InfiniteyMCPConfig.host) or "127.0.0.1"
-hostInput.TextColor3 = Color3.fromRGB(230, 236, 246)
+hostInput.TextColor3 = Color3.fromRGB(235, 240, 248)
 hostInput.Font = Enum.Font.Gotham
-hostInput.TextSize = 11
+hostInput.TextSize = 12
 hostInput.ClearTextOnFocus = false
-hostInput.Parent = mcpBar
-Instance.new("UICorner", hostInput).CornerRadius = UDim.new(0, 5)
+hostInput.Parent = mcpPage
+Instance.new("UICorner", hostInput).CornerRadius = UDim.new(0, 6)
 
 local portInput = Instance.new("TextBox")
-portInput.Size = UDim2.new(0, 50, 0, 24)
-portInput.Position = UDim2.new(1, -132, 0.5, -12)
-portInput.BackgroundColor3 = Color3.fromRGB(20, 23, 30)
-portInput.PlaceholderText = "38451"
+portInput.Size = UDim2.new(1, 0, 0, 28)
+portInput.Position = UDim2.new(0, 0, 0, 38)
+portInput.BackgroundColor3 = Color3.fromRGB(32, 36, 46)
+portInput.PlaceholderText = "Port (38451)"
+portInput.PlaceholderColor3 = Color3.fromRGB(130, 140, 158)
 portInput.Text = tostring((env.InfiniteyMCPConfig and env.InfiniteyMCPConfig.port) or 38451)
-portInput.TextColor3 = Color3.fromRGB(230, 236, 246)
+portInput.TextColor3 = Color3.fromRGB(235, 240, 248)
 portInput.Font = Enum.Font.Gotham
-portInput.TextSize = 11
+portInput.TextSize = 12
 portInput.ClearTextOnFocus = false
-portInput.Parent = mcpBar
-Instance.new("UICorner", portInput).CornerRadius = UDim.new(0, 5)
+portInput.Parent = mcpPage
+Instance.new("UICorner", portInput).CornerRadius = UDim.new(0, 6)
 
 local mcpConnectBtn = Instance.new("TextButton")
-mcpConnectBtn.Size = UDim2.new(0, 72, 0, 24)
-mcpConnectBtn.Position = UDim2.new(1, -78, 0.5, -12)
+mcpConnectBtn.Size = UDim2.new(1, 0, 0, 30)
+mcpConnectBtn.Position = UDim2.new(0, 0, 0, 74)
 mcpConnectBtn.BackgroundColor3 = Color3.fromRGB(46, 138, 87)
 mcpConnectBtn.Font = Enum.Font.GothamBold
-mcpConnectBtn.Text = "Connect"
+mcpConnectBtn.Text = "Connect MCP"
 mcpConnectBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-mcpConnectBtn.TextSize = 11
-mcpConnectBtn.Parent = mcpBar
-Instance.new("UICorner", mcpConnectBtn).CornerRadius = UDim.new(0, 5)
+mcpConnectBtn.TextSize = 12
+mcpConnectBtn.Parent = mcpPage
+Instance.new("UICorner", mcpConnectBtn).CornerRadius = UDim.new(0, 6)
 
--- State & Filtering
-local activeCategory = "All"
-local tabButtons = {}
-local toolCards = {}
+local mcpStatusLbl = Instance.new("TextLabel")
+mcpStatusLbl.Size = UDim2.new(1, 0, 0, 32)
+mcpStatusLbl.Position = UDim2.new(0, 0, 0, 110)
+mcpStatusLbl.BackgroundTransparency = 1
+mcpStatusLbl.Font = Enum.Font.Gotham
+mcpStatusLbl.Text = "Use 127.0.0.1 on laptop, or your laptop IP on phone."
+mcpStatusLbl.TextColor3 = Color3.fromRGB(160, 170, 188)
+mcpStatusLbl.TextSize = 11
+mcpStatusLbl.TextWrapped = true
+mcpStatusLbl.TextXAlignment = Enum.TextXAlignment.Left
+mcpStatusLbl.Parent = mcpPage
 
-local function refreshFilter()
-	local query = string.lower(searchBox.Text or "")
-	for _, entry in ipairs(toolCards) do
-		local t = entry.tool
-		local catMatch = (activeCategory == "All") or (t.category == activeCategory)
-		local textMatch = (query == "")
-			or string.find(string.lower(t.name), query, 1, true)
-			or string.find(string.lower(t.desc), query, 1, true)
-			or string.find(string.lower(t.category), query, 1, true)
-		entry.card.Visible = catMatch and (textMatch ~= nil)
+-- Built-in Log Capture
+local MAX_LOG_LINES = 80
+local logEntries = {}
+
+local function appendLog(msg, color)
+	local lbl = Instance.new("TextLabel")
+	lbl.Size = UDim2.new(1, 0, 0, 0)
+	lbl.AutomaticSize = Enum.AutomaticSize.Y
+	lbl.BackgroundTransparency = 1
+	lbl.Font = Enum.Font.Code
+	lbl.Text = tostring(msg)
+	lbl.TextColor3 = color or Color3.fromRGB(215, 222, 235)
+	lbl.TextSize = 11
+	lbl.TextWrapped = true
+	lbl.TextXAlignment = Enum.TextXAlignment.Left
+	lbl.Parent = logsList
+	table.insert(logEntries, lbl)
+	if #logEntries > MAX_LOG_LINES then
+		local oldest = table.remove(logEntries, 1)
+		if oldest then oldest:Destroy() end
 	end
 end
 
-for _, cat in ipairs(CATEGORIES) do
+local connections = {}
+
+table.insert(connections, LogService.MessageOut:Connect(function(message, msgType)
+	local color = Color3.fromRGB(215, 222, 235)
+	if msgType == Enum.MessageType.MessageWarning then
+		color = Color3.fromRGB(240, 195, 85)
+	elseif msgType == Enum.MessageType.MessageError then
+		color = Color3.fromRGB(235, 95, 95)
+	end
+	appendLog(message, color)
+end))
+
+clearLogsBtn.MouseButton1Click:Connect(function()
+	for _, lbl in ipairs(logEntries) do
+		lbl:Destroy()
+	end
+	table.clear(logEntries)
+end)
+
+-- Tab Switching
+local pages = { Tools = toolsPage, Logs = logsPage, MCP = mcpPage }
+local tabButtons = {}
+
+local function selectTab(name)
+	for n, page in pairs(pages) do
+		page.Visible = (n == name)
+		tabButtons[n].BackgroundColor3 = (n == name)
+			and Color3.fromRGB(56, 107, 212)
+			or Color3.fromRGB(34, 38, 48)
+	end
+end
+
+for _, name in ipairs({ "Tools", "Logs", "MCP" }) do
 	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(0, 0, 1, 0)
-	btn.AutomaticSize = Enum.AutomaticSize.X
-	btn.BackgroundColor3 = (cat == activeCategory) and Color3.fromRGB(56, 107, 212) or Color3.fromRGB(32, 36, 46)
-	btn.Font = Enum.Font.GothamMedium
-	btn.Text = cat
+	btn.Size = UDim2.new(0.333, -4, 1, 0)
+	btn.BackgroundColor3 = Color3.fromRGB(34, 38, 48)
+	btn.Font = Enum.Font.GothamBold
+	btn.Text = name
 	btn.TextColor3 = Color3.fromRGB(235, 240, 248)
 	btn.TextSize = 11
 	btn.Parent = tabBar
 	Instance.new("UICorner", btn).CornerRadius = UDim.new(0, 6)
-
-	local pad = Instance.new("UIPadding", btn)
-	pad.PaddingLeft = UDim.new(0, 8)
-	pad.PaddingRight = UDim.new(0, 8)
-
 	btn.MouseButton1Click:Connect(function()
-		activeCategory = cat
-		for c, b in pairs(tabButtons) do
-			b.BackgroundColor3 = (c == activeCategory) and Color3.fromRGB(56, 107, 212) or Color3.fromRGB(32, 36, 46)
-		end
-		refreshFilter()
+		selectTab(name)
 	end)
+	tabButtons[name] = btn
+end
+selectTab("Tools")
 
-	tabButtons[cat] = btn
+-- Tool Launcher
+local function runTool(tool, btn, defaultLabel)
+	btn.Text = "..."
+	btn.BackgroundColor3 = Color3.fromRGB(70, 95, 140)
+	task.spawn(function()
+		local ok, err = pcall(function()
+			local src = loadScriptSource(tool.path)
+			local fn, compileErr = loadstring(src, tool.name)
+			if not fn then error(compileErr or "Compile error") end
+			local ret = fn()
+			if tool.invokeReturn and type(ret) == "function" then
+				ret()
+			end
+		end)
+		if btn and btn.Parent then
+			if ok then
+				btn.Text = "OK"
+				btn.BackgroundColor3 = Color3.fromRGB(46, 138, 87)
+			else
+				btn.Text = "Err"
+				btn.BackgroundColor3 = Color3.fromRGB(165, 55, 55)
+				warn("[Infinitey] " .. tool.name .. " failed: " .. tostring(err))
+			end
+			task.delay(1.8, function()
+				if btn and btn.Parent then
+					btn.Text = defaultLabel
+					btn.BackgroundColor3 = (defaultLabel == "Connect MCP")
+						and Color3.fromRGB(46, 138, 87)
+						or Color3.fromRGB(56, 107, 212)
+				end
+			end)
+		end
+	end)
 end
 
+local toolRows = {}
 for _, tool in ipairs(TOOLS) do
-	local card = Instance.new("Frame")
-	card.Size = UDim2.new(1, -4, 0, 52)
-	card.BackgroundColor3 = Color3.fromRGB(28, 32, 41)
-	card.BorderSizePixel = 0
-	card.Parent = listFrame
-	Instance.new("UICorner", card).CornerRadius = UDim.new(0, 7)
+	local row = Instance.new("Frame")
+	row.Size = UDim2.new(1, -4, 0, 30)
+	row.BackgroundColor3 = Color3.fromRGB(30, 34, 43)
+	row.BorderSizePixel = 0
+	row.Parent = toolsList
+	Instance.new("UICorner", row).CornerRadius = UDim.new(0, 6)
 
 	local nameLbl = Instance.new("TextLabel")
-	nameLbl.Size = UDim2.new(1, -86, 0, 18)
-	nameLbl.Position = UDim2.new(0, 8, 0, 5)
+	nameLbl.Size = UDim2.new(1, -64, 1, 0)
+	nameLbl.Position = UDim2.new(0, 8, 0, 0)
 	nameLbl.BackgroundTransparency = 1
-	nameLbl.Font = Enum.Font.GothamBold
-	nameLbl.Text = tool.name .. "  [" .. tool.category .. "]"
-	nameLbl.TextColor3 = Color3.fromRGB(238, 242, 250)
+	nameLbl.Font = Enum.Font.GothamMedium
+	nameLbl.Text = tool.name
+	nameLbl.TextColor3 = Color3.fromRGB(235, 240, 248)
 	nameLbl.TextSize = 12
 	nameLbl.TextTruncate = Enum.TextTruncate.AtEnd
 	nameLbl.TextXAlignment = Enum.TextXAlignment.Left
-	nameLbl.Parent = card
+	nameLbl.Parent = row
 
-	local descLbl = Instance.new("TextLabel")
-	descLbl.Size = UDim2.new(1, -86, 0, 24)
-	descLbl.Position = UDim2.new(0, 8, 0, 23)
-	descLbl.BackgroundTransparency = 1
-	descLbl.Font = Enum.Font.Gotham
-	descLbl.Text = tool.desc
-	descLbl.TextColor3 = Color3.fromRGB(165, 174, 192)
-	descLbl.TextSize = 10
-	descLbl.TextWrapped = true
-	descLbl.TextTruncate = Enum.TextTruncate.AtEnd
-	descLbl.TextXAlignment = Enum.TextXAlignment.Left
-	descLbl.TextYAlignment = Enum.TextYAlignment.Top
-	descLbl.Parent = card
+	local runBtn = Instance.new("TextButton")
+	runBtn.Size = UDim2.new(0, 52, 0, 22)
+	runBtn.Position = UDim2.new(1, -56, 0.5, -11)
+	runBtn.BackgroundColor3 = Color3.fromRGB(56, 107, 212)
+	runBtn.Font = Enum.Font.GothamBold
+	runBtn.Text = "Run"
+	runBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+	runBtn.TextSize = 11
+	runBtn.Parent = row
+	Instance.new("UICorner", runBtn).CornerRadius = UDim.new(0, 5)
 
-	local launchBtn = Instance.new("TextButton")
-	launchBtn.Size = UDim2.new(0, 70, 0, 26)
-	launchBtn.Position = UDim2.new(1, -76, 0.5, -13)
-	launchBtn.BackgroundColor3 = Color3.fromRGB(56, 107, 212)
-	launchBtn.Font = Enum.Font.GothamBold
-	launchBtn.Text = "Launch"
-	launchBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
-	launchBtn.TextSize = 11
-	launchBtn.Parent = card
-	Instance.new("UICorner", launchBtn).CornerRadius = UDim.new(0, 6)
-
-	launchBtn.MouseButton1Click:Connect(function()
-		launchTool(tool, launchBtn)
+	runBtn.MouseButton1Click:Connect(function()
+		runTool(tool, runBtn, "Run")
 	end)
 
-	table.insert(toolCards, { tool = tool, card = card })
+	table.insert(toolRows, { name = string.lower(tool.name), row = row })
 end
 
-searchBox:GetPropertyChangedSignal("Text"):Connect(refreshFilter)
-
-mcpConnectBtn.MouseButton1Click:Connect(function()
-	env.InfiniteyMCPConfig = {
-		host = hostInput.Text ~= "" and hostInput.Text or "127.0.0.1",
-		port = tonumber(portInput.Text) or 38451,
-	}
-	launchTool({
-		id = "mcp",
-		name = "MCP Bridge",
-		path = "mcp_bridge.lua",
-	}, mcpConnectBtn)
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	local q = string.lower(searchBox.Text or "")
+	for _, entry in ipairs(toolRows) do
+		entry.row.Visible = (q == "") or (string.find(entry.name, q, 1, true) ~= nil)
+	end
 end)
 
--- Hide / Show & Close
+mcpConnectBtn.MouseButton1Click:Connect(function()
+	local h = hostInput.Text ~= "" and hostInput.Text or "127.0.0.1"
+	local p = tonumber(portInput.Text) or 38451
+	env.InfiniteyMCPConfig = { host = h, port = p }
+	mcpStatusLbl.Text = "Connecting to " .. h .. ":" .. tostring(p) .. "..."
+	runTool({ name = "MCP Bridge", path = "mcp_bridge.lua" }, mcpConnectBtn, "Connect MCP")
+end)
+
+-- Hide / Open / Close
 local function setHubVisible(visible)
 	mainFrame.Visible = visible
 	toggleStroke.Color = visible
-		and Color3.fromRGB(70, 115, 215)
+		and Color3.fromRGB(68, 114, 210)
 		or Color3.fromRGB(95, 105, 125)
 end
 
 hideBtn.MouseButton1Click:Connect(function()
 	setHubVisible(false)
 end)
-
-local connections = {}
 
 env.InfiniteyHubStop = function()
 	for _, conn in ipairs(connections) do
@@ -534,7 +490,7 @@ closeBtn.MouseButton1Click:Connect(function()
 	env.InfiniteyHubStop()
 end)
 
--- Dragging helper (Mouse + Touch)
+-- Draggable helper (Mouse + Touch)
 local function makeDraggable(handle, target, onTap)
 	local dragging = false
 	local moved = false
@@ -579,4 +535,4 @@ makeDraggable(toggleBtn, toggleBtn, function()
 	setHubVisible(not mainFrame.Visible)
 end)
 
-print("[Infinitey Hub] Loaded! Tap 'IY Hub' anytime to hide/open.")
+appendLog("[Infinitey] Ready. Tap 'IY' anytime to hide/open.")
