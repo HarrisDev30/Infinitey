@@ -210,6 +210,35 @@ server.registerTool(
   }
 );
 
+server.registerTool(
+  "list_infinitey_tools",
+  {
+    description:
+      "List all built-in Infinitey scripts/tools (Infinite Yield, Dex, Dex++, SimpleSpy V3, F3X, Console, Loggers, SaveInstance, etc.) and their repo paths.",
+    inputSchema: {},
+  },
+  async () =>
+    formatResult([
+      { name: "Infinitey Hub UI", path: "infinitey_hub.lua", category: "UI" },
+      { name: "Infinite Yield", path: "iyfd.lua", category: "Admin & FE" },
+      { name: "Dex Explorer", path: "dex.lua", category: "Explorer & Spy" },
+      { name: "Dex++", path: "dexplusplus.lua", category: "Explorer & Spy" },
+      { name: "SimpleSpy V3", path: "SimpleSpyV3/main.lua", category: "Explorer & Spy" },
+      { name: "F3X Building Tools", path: "f3x.lua", category: "Admin & FE" },
+      { name: "Console", path: "console.lua", category: "Logging & Debug" },
+      { name: "In-Game Executor", path: "executor.lua", category: "Logging & Debug" },
+      { name: "Animation Logger", path: "animationlogger.lua", category: "Logging & Debug" },
+      { name: "Audio Logger", path: "audiologger.lua", category: "Logging & Debug" },
+      { name: "Server Scanner", path: "serverscanner.lua", category: "Utility & MCP" },
+      { name: "Universal SaveInstance", path: "UniversalSynSaveInstance.lua", category: "Utility & MCP" },
+      { name: "Advanced Decompiler V3", path: "AdvancedDecompilerV3/init.lua", category: "Explorer & Spy" },
+      { name: "Konstant Decompiler", path: "konstant.lua", category: "Explorer & Spy" },
+      { name: "Wall Walker", path: "wallwalker.lua", category: "Admin & FE" },
+      { name: "VR Script", path: "vr.lua", category: "Admin & FE" },
+      { name: "MCP Bridge", path: "mcp_bridge.lua", category: "Utility & MCP" },
+    ])
+);
+
 async function main() {
   await bridge.start();
   const transport = new StdioServerTransport();
