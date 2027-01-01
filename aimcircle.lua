@@ -4,7 +4,7 @@
 --   * FOV circle centered on screen, adjustable radius
 --   * Aimbot locks camera at nearest target inside the circle (smooth, adjustable speed)
 --   * Dedicated mobile menu: tabbed (Aimbot / Target / Visuals), large touch controls
---   * Floating AIM toggle and MENU pills, both draggable on touch
+--   * Single draggable floating toggle pill to show/hide the menu (with live status dot)
 --   * Config persists to aimcircle_config.json
 --
 -- Future improvements:
@@ -286,31 +286,36 @@ local function applyCircle()
 	circle.Visible = config.showCircle
 end
 
--- ---------- floating buttons ----------
-local aimBtn = makeTextButton(gui, "AIM OFF")
-aimBtn.Name = "AimToggle"
-aimBtn.Size = UDim2.fromOffset(86, 44)
-aimBtn.Position = UDim2.fromOffset(12, 90)
-aimBtn.TextSize = 12
-aimBtn.ZIndex = 20
-aimBtn.Active = true
-corner(aimBtn, 0.4)
-stroke(aimBtn, Color3.fromRGB(255, 255, 255), 0.78, 2)
-
-local menuBtn = makeTextButton(gui, "MENU")
+-- ---------- single floating toggle pill (show/hide UI) ----------
+local menuBtn = makeTextButton(gui, "AIM")
 menuBtn.Name = "MenuToggle"
-menuBtn.Size = UDim2.fromOffset(86, 34)
-menuBtn.Position = UDim2.fromOffset(12, 140)
-menuBtn.TextSize = 12
+menuBtn.Size = UDim2.fromOffset(74, 38)
+menuBtn.Position = UDim2.fromOffset(14, 110)
+menuBtn.BackgroundColor3 = Color3.fromRGB(26, 30, 40)
+menuBtn.TextSize = 13
+menuBtn.TextXAlignment = Enum.TextXAlignment.Right
 menuBtn.ZIndex = 20
 menuBtn.Active = true
-corner(menuBtn, 0.4)
-stroke(menuBtn, Color3.fromRGB(255, 255, 255), 0.78, 2)
+corner(menuBtn, 0.5)
+local menuBtnStroke = stroke(menuBtn, Color3.fromRGB(59, 130, 246), 0.35, 1.5)
+local menuBtnPad = Instance.new("UIPadding", menuBtn)
+menuBtnPad.PaddingRight = UDim.new(0, 14)
+
+local menuBtnDot = Instance.new("Frame")
+menuBtnDot.Name = "StatusDot"
+menuBtnDot.AnchorPoint = Vector2.new(0, 0.5)
+menuBtnDot.Position = UDim2.new(0, 12, 0.5, 0)
+menuBtnDot.Size = UDim2.fromOffset(9, 9)
+menuBtnDot.BackgroundColor3 = Color3.fromRGB(150, 155, 165)
+menuBtnDot.BorderSizePixel = 0
+menuBtnDot.ZIndex = 21
+menuBtnDot.Parent = menuBtn
+corner(menuBtnDot, 1)
 
 -- ---------- dedicated mobile menu ----------
 local screenVp = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize or Vector2.new(1280, 720)
-local MENU_W = math.clamp(screenVp.X - 16, 280, 344)
-local MENU_H = math.clamp(screenVp.Y - 16, 250, 292)
+local MENU_W = math.clamp(screenVp.X - 24, 286, 380)
+local MENU_H = math.clamp(screenVp.Y - 24, 260, 330)
 
 local panel = Instance.new("Frame")
 panel.Name = "AimbotMenu"
@@ -318,61 +323,68 @@ panel.AnchorPoint = Vector2.new(0.5, 0.5)
 panel.Position = UDim2.fromScale(0.5, 0.5)
 panel.Size = UDim2.fromOffset(MENU_W, MENU_H)
 panel.BackgroundColor3 = COLORS.bg
-panel.BackgroundTransparency = 0.03
+panel.BackgroundTransparency = 0.02
 panel.BorderSizePixel = 0
 panel.Active = true
 panel.Visible = false
 panel.ClipsDescendants = true
 panel.ZIndex = 15
 panel.Parent = gui
-corner(panel, 0.07)
-stroke(panel, Color3.fromRGB(255, 255, 255), 0.84, 1.5)
+corner(panel, 0.06)
+stroke(panel, Color3.fromRGB(52, 60, 78), 0.2, 1.4)
 
--- header
+-- header (42px tall for easy mobile drag & tap)
 local header = Instance.new("Frame")
 header.Name = "Header"
-header.Size = UDim2.new(1, 0, 0, 36)
+header.Size = UDim2.new(1, 0, 0, 42)
 header.BackgroundColor3 = COLORS.header
 header.BorderSizePixel = 0
 header.Active = true
 header.Parent = panel
 
 local accentBar = Instance.new("Frame")
-accentBar.Size = UDim2.fromOffset(3, 18)
-accentBar.Position = UDim2.fromOffset(12, 9)
+accentBar.Size = UDim2.fromOffset(4, 20)
+accentBar.Position = UDim2.fromOffset(12, 11)
 accentBar.BackgroundColor3 = COLORS.green
 accentBar.BorderSizePixel = 0
 accentBar.Parent = header
 corner(accentBar, 1)
 
-local title = makeLabel(header, "AIMBOT", 14, COLORS.text, true)
-title.Position = UDim2.fromOffset(22, 0)
-title.Size = UDim2.new(1, -170, 1, 0)
+local title = makeLabel(header, "AIMBOT", 15, COLORS.text, true)
+title.Position = UDim2.fromOffset(24, 0)
+title.Size = UDim2.new(1, -150, 1, 0)
 
 local masterBtn = makeTextButton(header, "OFF")
 masterBtn.Name = "MasterToggle"
 masterBtn.AnchorPoint = Vector2.new(1, 0.5)
-masterBtn.Position = UDim2.new(1, -78, 0.5, 0)
-masterBtn.Size = UDim2.fromOffset(56, 26)
-masterBtn.TextSize = 11
-corner(masterBtn, 1)
+masterBtn.Position = UDim2.new(1, -50, 0.5, 0)
+masterBtn.Size = UDim2.fromOffset(64, 30)
+masterBtn.TextSize = 12
+corner(masterBtn, 0.45)
 
 local closeBtn = makeTextButton(header, "X")
 closeBtn.Name = "Close"
 closeBtn.AnchorPoint = Vector2.new(1, 0.5)
-closeBtn.Position = UDim2.new(1, -8, 0.5, 0)
-closeBtn.Size = UDim2.fromOffset(28, 28)
+closeBtn.Position = UDim2.new(1, -10, 0.5, 0)
+closeBtn.Size = UDim2.fromOffset(32, 30)
 closeBtn.BackgroundColor3 = Color3.fromRGB(44, 48, 60)
-closeBtn.TextSize = 12
+closeBtn.TextSize = 13
 corner(closeBtn, 0.35)
 
--- tabs
+-- tabs (34px tall)
 local tabBar = Instance.new("Frame")
 tabBar.Name = "Tabs"
-tabBar.Position = UDim2.fromOffset(8, 42)
-tabBar.Size = UDim2.new(1, -16, 0, 28)
-tabBar.BackgroundTransparency = 1
+tabBar.Position = UDim2.fromOffset(10, 48)
+tabBar.Size = UDim2.new(1, -20, 0, 34)
+tabBar.BackgroundColor3 = Color3.fromRGB(24, 28, 37)
+tabBar.BorderSizePixel = 0
 tabBar.Parent = panel
+corner(tabBar, 0.32)
+local tabPad = Instance.new("UIPadding", tabBar)
+tabPad.PaddingLeft = UDim.new(0, 3)
+tabPad.PaddingRight = UDim.new(0, 3)
+tabPad.PaddingTop = UDim.new(0, 3)
+tabPad.PaddingBottom = UDim.new(0, 3)
 
 local tabLayout = Instance.new("UIListLayout")
 tabLayout.FillDirection = Enum.FillDirection.Horizontal
@@ -382,42 +394,49 @@ tabLayout.Parent = tabBar
 local pages = {}
 local tabButtons = {}
 
--- content
+-- content (stretches cleanly between tabs and footer)
 local content = Instance.new("Frame")
 content.Name = "Content"
-content.Position = UDim2.fromOffset(8, 76)
-content.Size = UDim2.new(1, -16, 0, 176)
+content.Position = UDim2.fromOffset(10, 88)
+content.Size = UDim2.new(1, -20, 1, -124)
 content.BackgroundTransparency = 1
 content.Parent = panel
 
--- footer
+-- footer (anchored to bottom)
+local footer = Instance.new("Frame")
+footer.Name = "Footer"
+footer.Position = UDim2.new(0, 0, 1, -32)
+footer.Size = UDim2.new(1, 0, 0, 32)
+footer.BackgroundColor3 = COLORS.header
+footer.BorderSizePixel = 0
+footer.Parent = panel
+
 local footerLine = Instance.new("Frame")
 footerLine.Name = "FooterLine"
-footerLine.Position = UDim2.fromOffset(0, 252)
 footerLine.Size = UDim2.new(1, 0, 0, 1)
 footerLine.BackgroundColor3 = Color3.fromRGB(42, 46, 58)
 footerLine.BorderSizePixel = 0
-footerLine.Parent = panel
+footerLine.Parent = footer
 
 local statusDot = Instance.new("Frame")
 statusDot.Name = "StatusDot"
 statusDot.AnchorPoint = Vector2.new(0.5, 0.5)
-statusDot.Position = UDim2.fromOffset(16, 270)
+statusDot.Position = UDim2.new(0, 16, 0.5, 0)
 statusDot.Size = UDim2.fromOffset(8, 8)
 statusDot.BackgroundColor3 = Color3.fromRGB(150, 155, 165)
 statusDot.BorderSizePixel = 0
-statusDot.Parent = panel
+statusDot.Parent = footer
 corner(statusDot, 1)
 
-local statusLbl = makeLabel(panel, "Aimbot OFF — tap AIM to enable", 11, COLORS.muted, false)
+local statusLbl = makeLabel(footer, "Aimbot OFF — toggle ON above", 11, COLORS.muted, false)
 statusLbl.Name = "Status"
-statusLbl.Position = UDim2.fromOffset(28, 258)
-statusLbl.Size = UDim2.new(1, -74, 0, 22)
+statusLbl.Position = UDim2.new(0, 28, 0, 0)
+statusLbl.Size = UDim2.new(1, -74, 1, 0)
 statusLbl.TextTruncate = Enum.TextTruncate.AtEnd
 
-local versionLbl = makeLabel(panel, "v2", 10, Color3.fromRGB(100, 108, 124), false)
-versionLbl.Position = UDim2.new(1, -42, 0, 258)
-versionLbl.Size = UDim2.fromOffset(34, 22)
+local versionLbl = makeLabel(footer, "v2", 10, Color3.fromRGB(100, 108, 124), false)
+versionLbl.Position = UDim2.new(1, -42, 0, 0)
+versionLbl.Size = UDim2.new(0, 34, 1, 0)
 versionLbl.TextXAlignment = Enum.TextXAlignment.Right
 
 local function selectTab(name)
@@ -710,10 +729,9 @@ end
 
 local function refreshEnabledUI()
 	local on = config.enabled == true
-	aimBtn.Text = on and "AIM ON" or "AIM OFF"
-	aimBtn.TextSize = 12
-	aimBtn.BackgroundColor3 = on and Color3.fromRGB(38, 166, 91) or Color3.fromRGB(45, 48, 56)
 	styleToggleButton(masterBtn, on)
+	menuBtnDot.BackgroundColor3 = on and COLORS.green or Color3.fromRGB(150, 155, 165)
+	menuBtnStroke.Color = on and COLORS.green or Color3.fromRGB(59, 130, 246)
 end
 
 function state.setConfig(key, value)
@@ -748,7 +766,7 @@ function state.openMenu(open)
 	end
 	state.menuOpen = open == true
 	panel.Visible = state.menuOpen
-	menuBtn.BackgroundColor3 = state.menuOpen and COLORS.tabActive or Color3.fromRGB(45, 48, 56)
+	menuBtn.BackgroundColor3 = state.menuOpen and COLORS.tabActive or Color3.fromRGB(26, 30, 40)
 end
 
 state.selectTab = selectTab
@@ -819,13 +837,9 @@ local function makeDraggable(handle, target, onTap, clampToScreen)
 	end)))
 end
 
-makeDraggable(aimBtn, aimBtn, function()
-	state.toggleEnabled()
-end)
-
 makeDraggable(menuBtn, menuBtn, function()
 	state.openMenu()
-end)
+end, true)
 
 makeDraggable(header, panel, nil, true)
 
@@ -1031,13 +1045,14 @@ local function onRender()
 		circleStroke.Color = color
 		circleStroke.Transparency = transparency
 		statusDot.BackgroundColor3 = color
+		menuBtnDot.BackgroundColor3 = color
 	end
 
 	if now - state.lastStatusAt >= 0.1 then
 		state.lastStatusAt = now
 		local text
 		if not config.enabled then
-			text = "Aimbot OFF — tap AIM to enable"
+			text = "Aimbot OFF — toggle ON in header"
 		elseif targetPlayer then
 			local px = targetDist and math.floor(targetDist) or 0
 			text = string.format("Target: %s  (%d px)", targetPlayer.Name, px)
@@ -1095,5 +1110,5 @@ for key in pairs(featureByKey) do
 end
 state.openMenu(false)
 
-print("[aimcircle] " .. VERSION .. " ready — buttons: AIM / MENU")
+print("[aimcircle] " .. VERSION .. " ready — tap AIM pill to show/hide UI")
 return VERSION .. " loaded"
