@@ -946,6 +946,9 @@ local function findFirstPart(character, names)
 	return nil
 end
 
+local smoothedVelCache = setmetatable({}, { __mode = "k" })
+local MAX_PRED_OFFSET = 2.5
+
 local function getAimPosition(character)
 	local names = config.aimPart == "Body" and BODY_NAMES or HEAD_NAMES
 	local part = findFirstPart(character, names)
@@ -955,9 +958,17 @@ local function getAimPosition(character)
 	if not part then return nil end
 	local pos = part.Position
 	if config.prediction > 0 then
-		local vel = part.AssemblyLinearVelocity
-		if vel and vel.Magnitude > 0.1 then
-			pos = pos + vel * (config.prediction / 100) * 0.15
+		local rawVel = part.AssemblyLinearVelocity or Vector3.zero
+		local prevVel = smoothedVelCache[character]
+		local vel = prevVel and prevVel:Lerp(rawVel, 0.25) or rawVel
+		smoothedVelCache[character] = vel
+		if vel.Magnitude > 0.1 then
+			local leadTime = (config.prediction / 100) * 0.15
+			local offset = Vector3.new(vel.X, vel.Y * 0.4, vel.Z) * leadTime
+			if offset.Magnitude > MAX_PRED_OFFSET then
+				offset = offset.Unit * MAX_PRED_OFFSET
+			end
+			pos = pos + offset
 		end
 	end
 	return pos, part
@@ -1074,9 +1085,13 @@ local function applyAim(cam, targetPos, dt, dist2d)
 	elseif dist2d and config.deadzone > 0 and dist2d <= config.deadzone then
 		newLook = current
 	else
-		-- Exponential ease-out smoothing accumulated across frames via state.lastAimLook
+		-- Exponential ease-out smoothing with dynamic catch-up boost for fast targets
 		local speed = math.clamp(config.aimSpeed / 100, 0.01, 1)
-		local alpha = 1 - math.exp(-speed * 18 * dt)
+		local gapFactor = 1
+		if dist2d and dist2d > 25 then
+			gapFactor = 1 + math.clamp((dist2d - 25) / 75, 0, 2)
+		end
+		local alpha = 1 - math.exp(-speed * 18 * gapFactor * dt)
 		newLook = current:Lerp(desired, math.clamp(alpha, 0, 1))
 		if newLook.Magnitude < 1e-4 then
 			newLook = desired
